@@ -551,3 +551,79 @@ function aktar_temizle(): void
 {
     try { foreach (glob(aktar_klasor() . '/*.json') ?: [] as $f) if (filemtime($f) < time() - 86400) @unlink($f); } catch (Throwable) {}
 }
+
+/* ---------- Tam otomatik: tür, başlık satırı ve sütunları kendisi bulur ---------- */
+
+/** Başlığı tanınmayan sütunları içeriklerine bakarak tahmin eder (plaka, telefon, e-posta, TC/VKN, şasi, ad). */
+function aktar_icerik_tahmin(array $satirlar, int $bs, array $esles, string $tur): array
+{
+    $govde = array_slice($satirlar, $bs + 1, 300);
+    $sutunSay = max(array_map('count', $govde ?: [[]]) ?: [0]);
+    $kullanilan = array_flip($esles);
+    $ornek = function (int $i) use ($govde) { $o = []; foreach ($govde as $r) { $v = trim((string)($r[$i] ?? '')); if ($v !== '') $o[] = $v; if (count($o) >= 60) break; } return $o; };
+    $oran = fn(array $o, callable $f) => $o ? count(array_filter($o, $f)) / count($o) : 0;
+    $plaka = fn($v) => (bool)preg_match('/^(0[1-9]|[1-7]\d|8[01])\s*[A-ZÇĞİÖŞÜ]{1,3}\s*\d{2,5}$/u', tr_upper($v));
+    $tel = function ($v) { $d = preg_replace('/\D/', '', $v); $d = preg_replace('/^(90|0)/', '', $d); return strlen($d) === 10 && preg_match('/^[2-5]/', $d) && !preg_match('/[a-zçğıöşü]/iu', $v); };
+    $mail = fn($v) => str_contains($v, '@') && str_contains($v, '.');
+    $tc = fn($v) => (bool)preg_match('/^\d{10,11}$/', preg_replace('/\s/', '', $v)) && !preg_match('/^0?5\d{9}$/', preg_replace('/\s/', '', $v));
+    $vin = fn($v) => (bool)preg_match('/^[A-HJ-NPR-Z0-9]{17}$/i', $v);
+    $isim = fn($v) => (bool)preg_match('/\p{L}{2,}/u', $v) && !preg_match('/\d{3,}/', $v) && mb_strlen($v) >= 4;
+    for ($i = 0; $i < $sutunSay; $i++) {
+        if (isset($esles[$i])) continue;
+        $o = $ornek($i);
+        if (count($o) < 1) continue;
+        $dene = $tur === 'cari'
+            ? [['plaka', $plaka, .6], ['eposta', $mail, .6], ['telefon', $tel, .6], ['telefon2', $tel, .6], ['sasi', $vin, .6], ['tc_vkn', $tc, .7]]
+            : [];
+        foreach ($dene as [$alan, $f, $esik]) {
+            if (isset($kullanilan[$alan])) continue;
+            if ($oran($o, $f) >= $esik) { $esles[$i] = $alan; $kullanilan[$alan] = $i; break; }
+        }
+    }
+    // Bakiye sütunu yoksa: kuruşlu tutar içeren sütun (1.500,00 / 750,50) bakiye kabul edilir
+    if ($tur === 'cari' && !array_intersect(['bakiye', 'borc', 'alacak'], $esles)) {
+        for ($i = 0; $i < $sutunSay; $i++) {
+            if (isset($esles[$i])) continue;
+            $o = $ornek($i);
+            if (count($o) >= 1 && $oran($o, fn($v) => (bool)preg_match('/^-?\(?[\d.]+(,\d{1,2})?\)?\s*(₺|TL|B|A)?$/u', trim($v))) >= .8 && $oran($o, fn($v) => str_contains($v, ',')) >= .3) { $esles[$i] = 'bakiye'; break; }
+        }
+    }
+    // Ad sütunu hâlâ yoksa: en çok yazı içeren (çok kelimeli) sütun
+    $adAlan = $tur === 'cari' ? 'ad_soyad' : 'ad';
+    if (!isset($kullanilan[$adAlan]) && !isset($kullanilan['unvan'])) {
+        $en = null; $puanEn = 0;
+        for ($i = 0; $i < $sutunSay; $i++) {
+            if (isset($esles[$i])) continue;
+            $o = $ornek($i);
+            if (count($o) < max(1, count($govde) * .3)) continue;
+            $p = $oran($o, $isim) * (1 + $oran($o, fn($v) => str_contains(trim($v), ' ')));
+            if ($p > $puanEn && $oran($o, $isim) >= .7) { $puanEn = $p; $en = $i; }
+        }
+        if ($en !== null) $esles[$en] = $adAlan;
+    }
+    ksort($esles);
+    return $esles;
+}
+
+/** Dosyanın türünü (cari / ürün), başlık satırını ve eşleştirmeyi otomatik belirler. */
+function aktar_otomatik(array $satirlar, string $dosyaAdi, string $ipucu = ''): array
+{
+    $sonuc = [];
+    foreach (['cari', 'urun'] as $tur) {
+        $bs = baslik_satiri_bul($satirlar, $tur);
+        $es = aktar_otomatik_eslestir($satirlar[$bs] ?? [], $tur);
+        if (!$es) { $bs = -1; } // başlık satırı yok: veriler ilk satırdan başlıyor
+        $es = aktar_icerik_tahmin($satirlar, $bs, $es, $tur);
+        $adVar = $tur === 'cari' ? (in_array('ad_soyad', $es, true) || in_array('unvan', $es, true)) : in_array('ad', $es, true);
+        // Puan: tanınan sütun sayısı + türe özgü sütunlar
+        $ozgu = $tur === 'cari' ? ['telefon', 'plaka', 'tc_vkn', 'borc', 'alacak', 'bakiye', 'eposta', 'adres'] : ['kod', 'stok', 'alis', 'satis', 'kdv', 'barkod', 'birim'];
+        $puan = count($es) + 3 * count(array_intersect($es, $ozgu)) + ($adVar ? 5 : -50) + ($ipucu === $tur ? 2 : 0);
+        $sonuc[$tur] = ['tur' => $tur, 'bs' => $bs, 'esles' => $es, 'ad_var' => $adVar, 'puan' => $puan];
+    }
+    $sec = $sonuc['cari']['puan'] >= $sonuc['urun']['puan'] ? $sonuc['cari'] : $sonuc['urun'];
+    $metin = tr_lower($dosyaAdi . ' ' . implode(' ', array_map('strval', $satirlar[max(0, $sec['bs'])] ?? [])));
+    $sec['ops'] = $sec['tur'] === 'cari'
+        ? ['cari_tur' => str_contains($metin, 'tedarik') ? 'tedarikci' : 'musteri', 'isaret' => 'normal', 'bakiye_guncelle' => true]
+        : ['kdv' => 20, 'kdv_dahil' => str_contains($metin, 'kdv dahil') || str_contains($metin, 'kdv\'li') || str_contains($metin, 'kdvli')];
+    return $sec;
+}

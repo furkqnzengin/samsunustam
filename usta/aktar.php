@@ -22,6 +22,34 @@ if (get('sablon') === 'urun') csv_gonder('urun-stok-sablonu.csv',
         ['ISC-BAKIM', 'Periyodik bakım işçiliği', 'İşçilik', 'Hizmet', '', '', '', '900,00', '20', '', ''],
     ]);
 
+/** Aktarımı çalıştırır (tek işlem; hata olursa hiçbir şey eklenmez). Dönüş: [aktarım id, özet] */
+function aktarimi_calistir(int $uid, array $veri): array
+{
+    $satirlar = array_slice($veri['satirlar'], $veri['bs'] + 1, null, true);
+    db()->beginTransaction();
+    try {
+        q('INSERT INTO aktarimlar (usta_id, tur, dosya, satir) VALUES (?,?,?,?)', [$uid, $veri['tur'], $veri['adi'], count($satirlar)]);
+        $aid = (int)db()->lastInsertId();
+        $oz = $veri['tur'] === 'cari' ? aktar_cari($uid, $satirlar, $veri['esles'], $veri['ops'], true, $aid) : aktar_urun($uid, $satirlar, $veri['esles'], $veri['ops'], true, $aid);
+        $onceki = $oz['onceki']; unset($oz['onceki'], $oz['ornek']);
+        $oz['esles'] = array_map(fn($i, $a) => [(string)($veri['bs'] >= 0 ? ($veri['satirlar'][$veri['bs']][$i] ?? '') : '') ?: 'Sütun ' . ($i + 1), aktar_alanlari($veri['tur'])[$a][0]], array_keys($veri['esles']), $veri['esles']);
+        q('UPDATE aktarimlar SET ozet = ?, onceki = ? WHERE id = ?', [json_encode($oz, JSON_UNESCAPED_UNICODE), json_encode($onceki), $aid]);
+        db()->commit();
+        return [$aid, $oz];
+    } catch (Throwable $ex) {
+        db()->rollBack();
+        error_log('Aktarım hatası: ' . $ex->getMessage());
+        throw new RuntimeException('Aktarım sırasında hata oluştu, hiçbir kayıt eklenmedi. (' . mb_substr($ex->getMessage(), 0, 120) . ')');
+    }
+}
+
+function aktarim_mesaji(string $tur, array $oz): string
+{
+    return $tur === 'cari'
+        ? "Aktarım tamamlandı: {$oz['yeni_musteri']} yeni müşteri, {$oz['guncel_musteri']} kayıtlı müşteri güncellendi, {$oz['yeni_kart']} yeni araç/cihaz kartı."
+        : "Aktarım tamamlandı: {$oz['yeni_urun']} yeni ürün, {$oz['guncel_urun']} ürün güncellendi.";
+}
+
 $token = preg_replace('/[^a-f0-9]/', '', get('k'));
 $veri = null;
 if ($token) {
@@ -35,7 +63,7 @@ if (is_post()) {
     @set_time_limit(300);
     $islem = post('islem');
     if ($islem === 'yukle') {
-        $tur = post('tur') === 'urun' ? 'urun' : 'cari';
+        $tur = get('tur') === 'urun' ? 'urun' : 'cari';
         $f = $_FILES['dosya'] ?? null;
         try {
             if (!$f || $f['error'] === UPLOAD_ERR_NO_FILE) throw new RuntimeException('Bir dosya seçin.');
@@ -48,9 +76,21 @@ if (is_post()) {
             if (count($satirlar) > AKTAR_MAKS_SATIR) throw new RuntimeException('En fazla ' . AKTAR_MAKS_SATIR . ' satır aktarılabilir. Dosyayı bölüp parça parça yükleyin.');
             aktar_temizle();
             $token = bin2hex(random_bytes(12));
-            $bs = baslik_satiri_bul($satirlar, $tur);
-            file_put_contents(aktar_dosya($uid, $token), json_encode(['adi' => mb_substr(basename($f['name']), 0, 150), 'tur' => $tur, 'satirlar' => $satirlar, 'bs' => $bs, 'esles' => null, 'ops' => null], JSON_UNESCAPED_UNICODE));
-            redirect('usta/aktar.php?k=' . $token);
+            // Tür, başlık satırı ve sütunlar otomatik bulunur; ad sütunu bulunduysa hemen aktarılır
+            $oto = aktar_otomatik($satirlar, $f['name'], get('tur'));
+            $oto['ops']['sektor'] = $sektor;
+            if ($oto['tur'] === 'urun') $oto['ops']['kdv'] = (int)($u['kdv_varsayilan'] ?: 20);
+            $veri = ['adi' => mb_substr(basename($f['name']), 0, 150), 'tur' => $oto['tur'], 'satirlar' => $satirlar, 'bs' => $oto['bs'], 'esles' => $oto['ad_var'] ? $oto['esles'] : null, 'ops' => $oto['ops']];
+            if (!$oto['ad_var']) {
+                $veri['esles'] = $oto['esles'];
+                file_put_contents(aktar_dosya($uid, $token), json_encode($veri, JSON_UNESCAPED_UNICODE));
+                flash($oto['tur'] === 'cari' ? 'Müşteri adının hangi sütunda olduğunu bulamadık. Lütfen aşağıdan "Ad soyad" sütununu seçin.' : 'Ürün adının hangi sütunda olduğunu bulamadık. Lütfen aşağıdan seçin.', 'info');
+                redirect('usta/aktar.php?k=' . $token . '&elle=1');
+            }
+            file_put_contents(aktar_dosya($uid, $token), json_encode($veri, JSON_UNESCAPED_UNICODE));
+            [$aid, $oz] = aktarimi_calistir($uid, $veri);
+            flash(aktarim_mesaji($veri['tur'], $oz));
+            redirect('usta/aktar.php?sonuc=' . $aid . '&k=' . $token);
         } catch (RuntimeException $ex) {
             flash($ex->getMessage(), 'err');
             redirect('usta/aktar.php?tur=' . $tur);
@@ -68,12 +108,18 @@ if (is_post()) {
     }
     if (!$veri) redirect('usta/aktar.php');
     $tur = $veri['tur'];
+    if ($islem === 'duzelt') {
+        $a = row('SELECT * FROM aktarimlar WHERE id = ? AND usta_id = ? AND geri_alindi = 0', [(int)post('id'), $uid]);
+        if ($a) { db()->beginTransaction(); aktarim_geri_al($a); db()->commit(); }
+        flash('Aktarım geri alındı. Sütunları kontrol edip tekrar aktar.', 'info');
+        redirect('usta/aktar.php?k=' . $token . '&elle=1');
+    }
     if ($islem === 'kontrol') {
         $alanlar = aktar_alanlari($tur);
         $esles = [];
         foreach ((array)($_POST['esles'] ?? []) as $i => $alan) if (isset($alanlar[$alan])) $esles[(int)$i] = $alan;
         $tekrar = array_diff_assoc($esles, array_unique($esles));
-        $veri['bs'] = max(0, min(count($veri['satirlar']) - 1, (int)post('bs') - 1));
+        $veri['bs'] = max(-1, min(count($veri['satirlar']) - 1, (int)post('bs') - 1));
         $veri['esles'] = $esles;
         $veri['ops'] = $tur === 'cari'
             ? ['cari_tur' => post('cari_tur') === 'tedarikci' ? 'tedarikci' : 'musteri', 'isaret' => post('isaret') === 'ters' ? 'ters' : 'normal', 'bakiye_guncelle' => post('bakiye_guncelle') === '1', 'sektor' => $sektor]
@@ -85,26 +131,10 @@ if (is_post()) {
         redirect('usta/aktar.php?k=' . $token . '&adim=3');
     }
     if ($islem === 'aktar' && $veri['esles']) {
-        $satirlar = array_slice($veri['satirlar'], $veri['bs'] + 1, null, true);
-        db()->beginTransaction();
-        try {
-            q('INSERT INTO aktarimlar (usta_id, tur, dosya, satir) VALUES (?,?,?,?)', [$uid, $tur, $veri['adi'], count($satirlar)]);
-            $aid = (int)db()->lastInsertId();
-            $oz = $tur === 'cari' ? aktar_cari($uid, $satirlar, $veri['esles'], $veri['ops'], true, $aid) : aktar_urun($uid, $satirlar, $veri['esles'], $veri['ops'], true, $aid);
-            $onceki = $oz['onceki']; unset($oz['onceki'], $oz['ornek']);
-            q('UPDATE aktarimlar SET ozet = ?, onceki = ? WHERE id = ?', [json_encode($oz, JSON_UNESCAPED_UNICODE), json_encode($onceki), $aid]);
-            db()->commit();
-        } catch (Throwable $ex) {
-            db()->rollBack();
-            error_log('Aktarım hatası: ' . $ex->getMessage());
-            flash('Aktarım sırasında hata oluştu, hiçbir kayıt eklenmedi. (' . mb_substr($ex->getMessage(), 0, 120) . ')', 'err');
-            redirect('usta/aktar.php?k=' . $token . '&adim=3');
-        }
-        @unlink(aktar_dosya($uid, $token));
-        flash($tur === 'cari'
-            ? "Aktarım tamamlandı: {$oz['yeni_musteri']} yeni müşteri, {$oz['guncel_musteri']} mevcut müşteri güncellendi, {$oz['yeni_kart']} yeni araç/cihaz kartı."
-            : "Aktarım tamamlandı: {$oz['yeni_urun']} yeni ürün, {$oz['guncel_urun']} ürün güncellendi.");
-        redirect('usta/aktar.php?sonuc=' . $aid);
+        try { [$aid, $oz] = aktarimi_calistir($uid, $veri); }
+        catch (RuntimeException $ex) { flash($ex->getMessage(), 'err'); redirect('usta/aktar.php?k=' . $token . '&adim=3'); }
+        flash(aktarim_mesaji($tur, $oz));
+        redirect('usta/aktar.php?sonuc=' . $aid . '&k=' . $token);
     }
     redirect('usta/aktar.php');
 }
@@ -130,25 +160,28 @@ if (get('sonuc')):
       <p><a class="btn btn-main" href="urunler.php">Ürünlere git →</a></p>
     <?php endif; ?>
     <?php if (!empty($oz['hatalar'])): ?><details style="text-align:left;margin-top:14px"><summary class="link">Atlanan satırlar (<?= count($oz['hatalar']) ?>)</summary><ul class="muted small"><?php foreach ($oz['hatalar'] as $h): ?><li><?= e($h) ?></li><?php endforeach; ?></ul></details><?php endif; ?>
-    <p class="muted small" style="margin-top:14px">Yanlış bir şey olduysa aşağıdaki geçmişten bu aktarımı <b>geri alabilirsin</b>.</p>
+    <?php if (!empty($oz['esles'])): ?><div style="margin-top:16px;text-align:left"><p class="muted small" style="margin-bottom:6px">Sistem sütunları şöyle eşleştirdi:</p><div class="hasarliste"><?php foreach ($oz['esles'] as [$sb, $al]): ?><span style="border-color:var(--g300)"><?= e($sb) ?> → <b><?= e($al) ?></b></span><?php endforeach; ?></div></div><?php endif; ?>
+    <?php if ($veri && !$a['geri_alindi']): ?><form method="post" action="?k=<?= e($token) ?>" style="margin-top:14px" onsubmit="return confirm('Bu aktarım geri alınacak ve sütunları kendin seçebileceğin ekran açılacak. Devam edilsin mi?')"><?= csrf_field() ?><input type="hidden" name="islem" value="duzelt"><input type="hidden" name="id" value="<?= (int)$a['id'] ?>">
+      <span class="muted small">Bir sütun yanlış mı eşleşti?</span> <button class="btn btn-ghost">↩ Geri al ve sütunları kendim seçeyim</button></form>
+    <?php else: ?><p class="muted small" style="margin-top:14px">Yanlış bir şey olduysa aşağıdaki geçmişten bu aktarımı <b>geri alabilirsin</b>.</p><?php endif; ?>
   </div>
-<?php endif;
+<?php $veri = null; endif;
 
 /* ---------- 1. adım: dosya seç ---------- */
 if (!$veri): ?>
-<div class="adimno"><span class="on">1. Dosyayı seç</span><span>2. Sütunları eşleştir</span><span>3. Kontrol et ve aktar</span></div>
-<form method="post" enctype="multipart/form-data" class="kutu"><?= csrf_field() ?><input type="hidden" name="islem" value="yukle">
-  <h3>📥 Ne aktarmak istiyorsun?</h3>
+<form method="post" action="?<?= $turSec === 'urun' ? 'tur=urun' : '' ?>" enctype="multipart/form-data" class="kutu" id="yform"><?= csrf_field() ?><input type="hidden" name="islem" value="yukle">
+  <h3>📥 Dosyanı yükle, gerisini sistem halletsin</h3>
   <div class="ic">
-    <div class="seg" style="max-width:560px"><label><input type="radio" name="tur" value="cari" <?= $turSec === 'cari' ? 'checked' : '' ?>><span>👥 Müşteriler, araçlar ve bakiyeler</span></label><label><input type="radio" name="tur" value="urun" <?= $turSec === 'urun' ? 'checked' : '' ?>><span>🏷️ Ürünler ve stok</span></label></div>
-    <div class="yukle-kutu" style="margin-top:16px">
-      <div style="font-size:40px">📄</div>
-      <p><b>Excel (.xlsx, .xls) ya da CSV dosyanı seç</b></p>
-      <input type="file" name="dosya" required accept=".xlsx,.xls,.csv,.txt,.xml,.htm,.html">
-      <p class="muted small" style="margin-top:10px">En fazla <?= AKTAR_MAKS_MB ?> MB ve <?= sayi(AKTAR_MAKS_SATIR) ?> satır. İlk satırda sütun başlıkları olmalı (Ad Soyad, Telefon, Plaka, Bakiye gibi). Sütun adları farklıysa bir sonraki adımda eşleştirebilirsin.</p>
-    </div>
+    <label class="yukle-kutu" style="display:block;cursor:pointer">
+      <div style="font-size:44px">📄</div>
+      <p style="font-size:17px"><b>Excel ya da CSV dosyanı seç</b></p>
+      <input type="file" name="dosya" required accept=".xlsx,.xls,.csv,.txt,.xml,.htm,.html" onchange="if(this.files.length){document.getElementById('ybekle').hidden=false;this.form.submit();}">
+      <p id="ybekle" hidden style="margin-top:12px;font-weight:700;color:var(--g600)">⏳ Dosya okunuyor ve aktarılıyor, lütfen bekle…</p>
+      <p class="muted small" style="margin-top:10px">Müşteri listesi mi, ürün listesi mi; hangi sütunda ad, telefon, plaka, bakiye var; sistem kendisi anlar ve aktarır.
+        Aynı müşteriler tekrar açılmaz. En fazla <?= AKTAR_MAKS_MB ?> MB, <?= sayi(AKTAR_MAKS_SATIR) ?> satır.</p>
+    </label>
   </div>
-  <div class="alt"><span class="muted small">Örnek dosya: <a class="link" href="?sablon=cari">müşteri + araç şablonu</a> · <a class="link" href="?sablon=urun">ürün + stok şablonu</a></span><button class="btn btn-main">Yükle ve devam et →</button></div>
+  <div class="alt"><span class="muted small">Örnek dosya: <a class="link" href="?sablon=cari">müşteri + araç</a> · <a class="link" href="?sablon=urun">ürün + stok</a></span><button class="btn btn-main">Yükle ve aktar →</button></div>
 </form>
 <div class="row">
   <div class="card"><h2>💡 Eski programdan veri nasıl alınır?</h2>
@@ -156,7 +189,7 @@ if (!$veri): ?>
       <li>Eski programında <b>Cari hesaplar / Müşteriler</b> listesini aç.</li>
       <li><b>Excel'e aktar</b> (ya da Dışa aktar / Rapor → Excel) butonuna bas.</li>
       <li>Araç listesi ayrı bir dosyadaysa onu da aynı şekilde al; plaka ve müşteri adı/telefonu olan her dosya olur.</li>
-      <li>Dosyayı buraya yükle. Aynı telefon / TC / isimdeki müşteriler <b>tekrar açılmaz</b>, var olanla birleştirilir.</li>
+      <li>Dosyayı buraya yükle; sütunları sistem kendisi tanır ve hemen aktarır. Aynı telefon / TC / isimdeki müşteriler <b>tekrar açılmaz</b>, var olanla birleştirilir.</li>
       <li>Bakiye sütunu varsa her müşterinin <b>açılış (devir) bakiyesi</b> olarak yazılır; ekstrede "Devir" satırı olarak görünür.</li>
     </ol>
   </div>
@@ -175,7 +208,7 @@ $tur = $veri['tur'];
 $alanlar = aktar_alanlari($tur);
 $basliklar = $veri['satirlar'][$veri['bs']] ?? [];
 $govde = array_slice($veri['satirlar'], $veri['bs'] + 1);
-$sutunSay = max(array_map('count', array_slice($veri['satirlar'], $veri['bs'], 50)) ?: [0]);
+$sutunSay = max(array_map('count', array_slice($veri['satirlar'], max(0, $veri['bs']), 50)) ?: [0]);
 $esles = $veri['esles'] ?? aktar_otomatik_eslestir($basliklar, $tur);
 $ops = $veri['ops'] ?? ($tur === 'cari' ? ['cari_tur' => 'musteri', 'isaret' => 'normal', 'bakiye_guncelle' => true] : ['kdv' => (int)($u['kdv_varsayilan'] ?: 20), 'kdv_dahil' => false]);
 $ornek = function (int $i) use ($govde) { $o = []; foreach ($govde as $r) { if (isset($r[$i]) && trim((string)$r[$i]) !== '') $o[] = $r[$i]; if (count($o) >= 3) break; } return $o; };
@@ -183,7 +216,7 @@ $gruplar = [];
 foreach ($alanlar as $k => [$ad, , $g]) $gruplar[$g][$k] = $ad;
 
 if (get('adim') !== '3' || !$veri['esles']): ?>
-<div class="adimno"><span>1. Dosyayı seç</span><span class="on">2. Sütunları eşleştir</span><span>3. Kontrol et ve aktar</span></div>
+<div class="adimno"><span>1. Dosya</span><span class="on">2. Sütunları kendin seç</span><span>3. Kontrol et ve aktar</span></div>
 <form method="post" action="?k=<?= e($token) ?>" class="kutu"><?= csrf_field() ?><input type="hidden" name="islem" value="kontrol">
   <h3>🔗 Sütunları eşleştir <small><?= e($veri['adi']) ?> · <?= count($govde) ?> satır</small></h3>
   <div class="ic">
@@ -207,7 +240,7 @@ if (get('adim') !== '3' || !$veri['esles']): ?>
       <label class="frow"><span>KDV sütunu yoksa</span><select class="inp" name="kdv"><?php foreach (KDV_ORANLARI as $k): ?><option value="<?= $k ?>" <?= (int)$ops['kdv'] === $k ? 'selected' : '' ?>>%<?= $k ?></option><?php endforeach; ?></select></label>
       <div class="frow"><span>Fiyatlar</span><label class="chk"><input type="checkbox" name="kdv_dahil" value="1" <?= $ops['kdv_dahil'] ? 'checked' : '' ?>> Dosyadaki fiyatlar KDV dahil</label></div>
     <?php endif; ?>
-    <label class="frow"><span>Başlık satırı</span><input class="inp num" type="number" name="bs" min="1" max="15" value="<?= (int)$veri['bs'] + 1 ?>" style="max-width:100px"></label>
+    <label class="frow"><span>Başlık satırı (0 = başlık yok)</span><input class="inp num" type="number" name="bs" min="0" max="15" value="<?= (int)$veri['bs'] + 1 ?>" style="max-width:100px"></label>
   </div></div>
   <h3>👀 Dosyanın ilk satırları</h3>
   <div class="ic"><div class="scroll"><table class="tbl dar onizleme">
@@ -222,7 +255,7 @@ if (get('adim') !== '3' || !$veri['esles']): ?>
 $satirlar = array_slice($veri['satirlar'], $veri['bs'] + 1, null, true);
 $oz = $tur === 'cari' ? aktar_cari($uid, $satirlar, $veri['esles'], $veri['ops'], false) : aktar_urun($uid, $satirlar, $veri['esles'], $veri['ops'], false);
 ?>
-<div class="adimno"><span>1. Dosyayı seç</span><span>2. Sütunları eşleştir</span><span class="on">3. Kontrol et ve aktar</span></div>
+<div class="adimno"><span>1. Dosya</span><span>2. Sütunları kendin seç</span><span class="on">3. Kontrol et ve aktar</span></div>
 <div class="kutu">
   <h3>✅ Aktarılacaklar <small><?= e($veri['adi']) ?></small></h3>
   <div class="ic">
