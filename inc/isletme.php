@@ -68,7 +68,7 @@ function varsayilan_hesap(int $uid): int
         $id = (int)db()->lastInsertId();
     }
     q('UPDATE kasa SET hesap_id = ? WHERE usta_id = ? AND hesap_id IS NULL', [$id, $uid]);
-    q('UPDATE servis_odemeleri o JOIN servisler s ON s.id = o.servis_id SET o.hesap_id = ? WHERE s.usta_id = ? AND o.hesap_id IS NULL', [$id, $uid]);
+    q('UPDATE servis_odemeleri o JOIN servisler s ON s.id = o.servis_id SET o.hesap_id = ? WHERE s.usta_id = ? AND o.hesap_id IS NULL AND o.aktarim_id IS NULL', [$id, $uid]); // aktarılan eski ödemeler kasaya girmez
     return $id;
 }
 

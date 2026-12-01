@@ -30,7 +30,8 @@ function aktarimi_calistir(int $uid, array $veri): array
     try {
         q('INSERT INTO aktarimlar (usta_id, tur, dosya, satir) VALUES (?,?,?,?)', [$uid, $veri['tur'], $veri['adi'], count($satirlar)]);
         $aid = (int)db()->lastInsertId();
-        $oz = $veri['tur'] === 'cari' ? aktar_cari($uid, $satirlar, $veri['esles'], $veri['ops'], true, $aid) : aktar_urun($uid, $satirlar, $veri['esles'], $veri['ops'], true, $aid);
+        $fn = ['cari' => 'aktar_cari', 'urun' => 'aktar_urun', 'servis' => 'aktar_servis'][$veri['tur']];
+        $oz = $fn($uid, $satirlar, $veri['esles'], $veri['ops'], true, $aid);
         $onceki = $oz['onceki']; unset($oz['onceki'], $oz['ornek']);
         $oz['esles'] = array_map(fn($i, $a) => [(string)($veri['bs'] >= 0 ? ($veri['satirlar'][$veri['bs']][$i] ?? '') : '') ?: 'Sütun ' . ($i + 1), aktar_alanlari($veri['tur'])[$a][0]], array_keys($veri['esles']), $veri['esles']);
         q('UPDATE aktarimlar SET ozet = ?, onceki = ? WHERE id = ?', [json_encode($oz, JSON_UNESCAPED_UNICODE), json_encode($onceki), $aid]);
@@ -45,6 +46,7 @@ function aktarimi_calistir(int $uid, array $veri): array
 
 function aktarim_mesaji(string $tur, array $oz): string
 {
+    if ($tur === 'servis') return "Aktarım tamamlandı: {$oz['yeni_servis']} servis kaydı, {$oz['yeni_musteri']} yeni müşteri, {$oz['yeni_kart']} yeni araç kartı eklendi." . ($oz['tekrar'] ? " {$oz['tekrar']} kayıt zaten vardı, tekrar eklenmedi." : '');
     return $tur === 'cari'
         ? "Aktarım tamamlandı: {$oz['yeni_musteri']} yeni müşteri, {$oz['guncel_musteri']} kayıtlı müşteri güncellendi, {$oz['yeni_kart']} yeni araç/cihaz kartı."
         : "Aktarım tamamlandı: {$oz['yeni_urun']} yeni ürün, {$oz['guncel_urun']} ürün güncellendi.";
@@ -84,7 +86,7 @@ if (is_post()) {
             if (!$oto['ad_var']) {
                 $veri['esles'] = $oto['esles'];
                 file_put_contents(aktar_dosya($uid, $token), json_encode($veri, JSON_UNESCAPED_UNICODE));
-                flash($oto['tur'] === 'cari' ? 'Müşteri adının hangi sütunda olduğunu bulamadık. Lütfen aşağıdan "Ad soyad" sütununu seçin.' : 'Ürün adının hangi sütunda olduğunu bulamadık. Lütfen aşağıdan seçin.', 'info');
+                flash($oto['tur'] !== 'urun' ? 'Müşteri adının hangi sütunda olduğunu bulamadık. Lütfen aşağıdan "Ad soyad" sütununu seçin.' : 'Ürün adının hangi sütunda olduğunu bulamadık. Lütfen aşağıdan seçin.', 'info');
                 redirect('usta/aktar.php?k=' . $token . '&elle=1');
             }
             file_put_contents(aktar_dosya($uid, $token), json_encode($veri, JSON_UNESCAPED_UNICODE));
@@ -121,13 +123,13 @@ if (is_post()) {
         $tekrar = array_diff_assoc($esles, array_unique($esles));
         $veri['bs'] = max(-1, min(count($veri['satirlar']) - 1, (int)post('bs') - 1));
         $veri['esles'] = $esles;
-        $veri['ops'] = $tur === 'cari'
+        $veri['ops'] = $tur !== 'urun'
             ? ['cari_tur' => post('cari_tur') === 'tedarikci' ? 'tedarikci' : 'musteri', 'isaret' => post('isaret') === 'ters' ? 'ters' : 'normal', 'bakiye_guncelle' => post('bakiye_guncelle') === '1', 'sektor' => $sektor]
             : ['kdv' => in_array((int)post('kdv'), KDV_ORANLARI, true) ? (int)post('kdv') : 20, 'kdv_dahil' => post('kdv_dahil') === '1'];
         file_put_contents(aktar_dosya($uid, $token), json_encode($veri, JSON_UNESCAPED_UNICODE));
         if ($tekrar) { flash('Aynı alan birden fazla sütuna seçilmiş: ' . implode(', ', array_map(fn($a) => $alanlar[$a][0], array_unique($tekrar))), 'err'); redirect('usta/aktar.php?k=' . $token); }
-        $adVar = $tur === 'cari' ? (in_array('ad_soyad', $esles, true) || in_array('unvan', $esles, true)) : in_array('ad', $esles, true);
-        if (!$adVar) { flash($tur === 'cari' ? 'Müşteri adının olduğu sütunu "Ad soyad" ya da "Ticari ünvan" olarak seçin.' : 'Ürün adının olduğu sütunu "Ürün / hizmet adı" olarak seçin.', 'err'); redirect('usta/aktar.php?k=' . $token); }
+        $adVar = match ($tur) { 'cari' => (bool)array_intersect(['ad_soyad', 'unvan', 'plaka', 'seri_no'], $esles), 'servis' => in_array('giris', $esles, true) && (bool)array_intersect(['ad_soyad', 'plaka'], $esles), default => in_array('ad', $esles, true) };
+        if (!$adVar) { flash($tur === 'servis' ? 'Servise giriş tarihi ve müşteri ya da plaka sütunlarını seçin.' : ($tur === 'cari' ? 'Müşteri adının olduğu sütunu "Ad soyad" ya da "Ticari ünvan" olarak seçin.' : 'Ürün adının olduğu sütunu "Ürün / hizmet adı" olarak seçin.'), 'err'); redirect('usta/aktar.php?k=' . $token); }
         redirect('usta/aktar.php?k=' . $token . '&adim=3');
     }
     if ($islem === 'aktar' && $veri['esles']) {
@@ -151,7 +153,14 @@ if (get('sonuc')):
   <div class="card" style="text-align:center;padding:36px">
     <div style="font-size:52px">✅</div><h2 style="justify-content:center">Aktarım tamamlandı</h2>
     <p class="muted"><?= e((string)($a['dosya'] ?? '')) ?> · <?= (int)($oz['satir'] ?? 0) ?> satır işlendi</p>
-    <?php if (($a['tur'] ?? '') === 'cari'): ?>
+    <?php if (($a['tur'] ?? '') === 'servis'): ?>
+      <div class="stats" style="margin-top:18px"><div class="stat"><div class="ic">🛠️</div><div><small>Servis kaydı</small><b><?= (int)$oz['yeni_servis'] ?></b><?= $oz['tekrar'] ? '<small>' . (int)$oz['tekrar'] . ' kayıt zaten vardı</small>' : '' ?></div></div>
+        <div class="stat"><div class="ic">👤</div><div><small>Yeni müşteri</small><b><?= (int)$oz['yeni_musteri'] ?></b><small><?= (int)$oz['guncel_musteri'] ?> kayıtlı müşteriye bağlandı</small></div></div>
+        <div class="stat"><div class="ic">🚛</div><div><small>Yeni araç kartı</small><b><?= (int)$oz['yeni_kart'] ?></b><small><?= (int)$oz['bagli_kart'] ?> kayıtlı araca bağlandı</small></div></div>
+        <div class="stat"><div class="ic">💰</div><div><small>Toplam ciro</small><b><?= para($oz['ciro']) ?></b><small>Açık alacak: <?= para($oz['acik_alacak']) ?></small></div></div></div>
+      <?php if ($oz['odendi_kabul']): ?><div class="notice n-amber" style="text-align:left">Dosyada ödeme bilgisi olmadığı için <b>teslim edilmiş <?= (int)$oz['odendi_kabul'] ?> servis ödenmiş kabul edildi</b>; müşteriler borçlu görünmez. Bu ödemeler kasa / banka bakiyene eklenmedi. Gerçek borç-alacak bakiyelerini müşteri listesiyle ayrıca yükleyebilir ya da müşteri kartından açılış bakiyesi girebilirsin.</div><?php endif; ?>
+      <p><a class="btn btn-main" href="servis.php?d=tumu">Servis geçmişine git →</a> <a class="btn btn-soft" href="musteriler.php">Müşteri kartları</a> <a class="btn btn-ghost" href="kartlar.php">Araç kartları</a> <a class="btn btn-ghost" href="raporlar.php?d=tumu">Raporlar</a></p>
+    <?php elseif (($a['tur'] ?? '') === 'cari'): ?>
       <div class="stats" style="margin-top:18px"><div class="stat"><div class="ic">👤</div><div><small>Yeni müşteri</small><b><?= (int)$oz['yeni_musteri'] ?></b></div></div><div class="stat"><div class="ic">🔄</div><div><small>Güncellenen müşteri</small><b><?= (int)$oz['guncel_musteri'] ?></b></div></div>
         <div class="stat"><div class="ic">🚗</div><div><small>Yeni araç / cihaz</small><b><?= (int)$oz['yeni_kart'] ?></b><small><?= (int)$oz['bagli_kart'] ?> kayıtlı karta bağlandı</small></div></div><div class="stat"><div class="ic">📒</div><div><small>Aktarılan alacak</small><b class="down"><?= para($oz['alacak']) ?></b><small>Borç: <?= para($oz['borc']) ?></small></div></div></div>
       <p><a class="btn btn-main" href="musteriler.php">Müşteri kartlarına git →</a> <a class="btn btn-soft" href="musteriler.php?bakiye=borclu">Borçlu müşteriler</a> <a class="btn btn-ghost" href="kartlar.php">Araç kartları</a></p>
@@ -177,7 +186,7 @@ if (!$veri): ?>
       <p style="font-size:17px"><b>Excel ya da CSV dosyanı seç</b></p>
       <input type="file" name="dosya" required accept=".xlsx,.xls,.csv,.txt,.xml,.htm,.html" onchange="if(this.files.length){document.getElementById('ybekle').hidden=false;this.form.submit();}">
       <p id="ybekle" hidden style="margin-top:12px;font-weight:700;color:var(--g600)">⏳ Dosya okunuyor ve aktarılıyor, lütfen bekle…</p>
-      <p class="muted small" style="margin-top:10px">Müşteri listesi mi, ürün listesi mi; hangi sütunda ad, telefon, plaka, bakiye var; sistem kendisi anlar ve aktarır.
+      <p class="muted small" style="margin-top:10px">Müşteri listesi, araç listesi, servis geçmişi ya da ürün / stok listesi olabilir; hangi sütunda ne olduğunu sistem kendisi anlar ve aktarır.
         Aynı müşteriler tekrar açılmaz. En fazla <?= AKTAR_MAKS_MB ?> MB, <?= sayi(AKTAR_MAKS_SATIR) ?> satır.</p>
     </label>
   </div>
@@ -195,8 +204,8 @@ if (!$veri): ?>
   </div>
   <div class="card"><h2>🕘 Aktarım geçmişi</h2>
     <?php if ($gecmis): ?><div class="list"><?php foreach ($gecmis as $a): $oz = json_decode((string)$a['ozet'], true) ?: []; ?>
-      <div class="li" style="<?= $a['geri_alindi'] ? 'opacity:.55' : '' ?>"><div class="av sm"><?= $a['tur'] === 'cari' ? '👥' : '🏷️' ?></div>
-        <div class="grow"><b><?= e($a['dosya']) ?></b><br><small class="muted"><?= date('d.m.Y H:i', strtotime($a['olusturma'])) ?> · <?= $a['tur'] === 'cari' ? (int)($oz['yeni_musteri'] ?? 0) . ' yeni müşteri, ' . (int)($oz['yeni_kart'] ?? 0) . ' araç' : (int)($oz['yeni_urun'] ?? 0) . ' yeni ürün' ?><?= $a['geri_alindi'] ? ' · geri alındı' : '' ?></small></div>
+      <div class="li" style="<?= $a['geri_alindi'] ? 'opacity:.55' : '' ?>"><div class="av sm"><?= ['cari' => '👥', 'urun' => '🏷️', 'servis' => '🛠️'][$a['tur']] ?></div>
+        <div class="grow"><b><?= e($a['dosya']) ?></b><br><small class="muted"><?= date('d.m.Y H:i', strtotime($a['olusturma'])) ?> · <?= match ($a['tur']) { 'servis' => (int)($oz['yeni_servis'] ?? 0) . ' servis kaydı, ' . (int)($oz['yeni_musteri'] ?? 0) . ' müşteri, ' . (int)($oz['yeni_kart'] ?? 0) . ' araç', 'cari' => (int)($oz['yeni_musteri'] ?? 0) . ' yeni müşteri, ' . (int)($oz['yeni_kart'] ?? 0) . ' araç', default => (int)($oz['yeni_urun'] ?? 0) . ' yeni ürün' } ?><?= $a['geri_alindi'] ? ' · geri alındı' : '' ?></small></div>
         <?php if (!$a['geri_alindi']): ?><form method="post" onsubmit="return confirm('Bu aktarım geri alınsın mı? Aktarımla eklenen ve henüz kullanılmamış kayıtlar silinir, değişen bakiyeler eski haline döner.')"><?= csrf_field() ?><input type="hidden" name="islem" value="geri_al"><input type="hidden" name="id" value="<?= $a['id'] ?>"><button class="btn btn-ghost">↩ Geri al</button></form><?php endif; ?></div>
     <?php endforeach; ?></div><?php else: ?><p class="muted">Henüz aktarım yapılmadı.</p><?php endif; ?>
   </div>
@@ -210,7 +219,7 @@ $basliklar = $veri['satirlar'][$veri['bs']] ?? [];
 $govde = array_slice($veri['satirlar'], $veri['bs'] + 1);
 $sutunSay = max(array_map('count', array_slice($veri['satirlar'], max(0, $veri['bs']), 50)) ?: [0]);
 $esles = $veri['esles'] ?? aktar_otomatik_eslestir($basliklar, $tur);
-$ops = $veri['ops'] ?? ($tur === 'cari' ? ['cari_tur' => 'musteri', 'isaret' => 'normal', 'bakiye_guncelle' => true] : ['kdv' => (int)($u['kdv_varsayilan'] ?: 20), 'kdv_dahil' => false]);
+$ops = $veri['ops'] ?? ($tur !== 'urun' ? ['cari_tur' => 'musteri', 'isaret' => 'normal', 'bakiye_guncelle' => true] : ['kdv' => (int)($u['kdv_varsayilan'] ?: 20), 'kdv_dahil' => false]);
 $ornek = function (int $i) use ($govde) { $o = []; foreach ($govde as $r) { if (isset($r[$i]) && trim((string)$r[$i]) !== '') $o[] = $r[$i]; if (count($o) >= 3) break; } return $o; };
 $gruplar = [];
 foreach ($alanlar as $k => [$ad, , $g]) $gruplar[$g][$k] = $ad;
@@ -232,7 +241,9 @@ if (get('adim') !== '3' || !$veri['esles']): ?>
   </div>
   <h3>⚙️ Seçenekler</h3>
   <div class="ic"><div class="fgrid">
-    <?php if ($tur === 'cari'): ?>
+    <?php if ($tur === 'servis'): ?>
+      <p class="muted" style="grid-column:1/-1;margin:0">Her satır bir servis kaydı olarak eklenir; müşteri ve araç kartları otomatik açılır ya da bulunur. Ödeme bilgisi yoksa teslim edilmiş kayıtlar ödenmiş kabul edilir.</p>
+    <?php elseif ($tur === 'cari'): ?>
       <label class="frow"><span>Bu dosyadakiler</span><select class="inp" name="cari_tur"><option value="musteri">Müşteri</option><option value="tedarikci" <?= $ops['cari_tur'] === 'tedarikci' ? 'selected' : '' ?>>Tedarikçi (parça aldığım firmalar)</option></select></label>
       <label class="frow"><span>Bakiye işareti</span><select class="inp" name="isaret"><option value="normal">Artı (+) bakiye = müşteri bize borçlu</option><option value="ters" <?= $ops['isaret'] === 'ters' ? 'selected' : '' ?>>Artı (+) bakiye = biz borçluyuz</option></select></label>
       <div class="frow wide"><span>Var olan müşteriler</span><label class="chk"><input type="checkbox" name="bakiye_guncelle" value="1" <?= $ops['bakiye_guncelle'] ? 'checked' : '' ?>> Sistemde zaten kayıtlı müşterilerin açılış bakiyesini dosyadakiyle güncelle (boş bilgileri her zaman doldurulur)</label></div>
@@ -253,13 +264,19 @@ if (get('adim') !== '3' || !$veri['esles']): ?>
 
 /* ---------- 3. adım: ön kontrol ve onay ---------- */
 $satirlar = array_slice($veri['satirlar'], $veri['bs'] + 1, null, true);
-$oz = $tur === 'cari' ? aktar_cari($uid, $satirlar, $veri['esles'], $veri['ops'], false) : aktar_urun($uid, $satirlar, $veri['esles'], $veri['ops'], false);
+$oz = ['cari' => 'aktar_cari', 'urun' => 'aktar_urun', 'servis' => 'aktar_servis'][$tur]($uid, $satirlar, $veri['esles'], $veri['ops'] + ['sektor' => $sektor], false);
 ?>
 <div class="adimno"><span>1. Dosya</span><span>2. Sütunları kendin seç</span><span class="on">3. Kontrol et ve aktar</span></div>
 <div class="kutu">
   <h3>✅ Aktarılacaklar <small><?= e($veri['adi']) ?></small></h3>
   <div class="ic">
-    <?php if ($tur === 'cari'): ?>
+    <?php if ($tur === 'servis'): ?>
+      <div class="stats"><div class="stat"><div class="ic">🛠️</div><div><small>Servis kaydı</small><b><?= $oz['yeni_servis'] ?></b><small><?= $oz['tekrar'] ?> kayıt zaten var</small></div></div><div class="stat"><div class="ic">👤</div><div><small>Yeni müşteri</small><b><?= $oz['yeni_musteri'] ?></b></div></div>
+        <div class="stat"><div class="ic">🚛</div><div><small>Yeni araç</small><b><?= $oz['yeni_kart'] ?></b></div></div><div class="stat"><div class="ic">💰</div><div><small>Toplam ciro</small><b><?= para($oz['ciro']) ?></b></div></div></div>
+      <div class="scroll"><table class="tbl dar"><tr><th>Eski no</th><th>Giriş</th><th>Müşteri</th><th>Plaka</th><th>Teknisyen</th><th class="r">Tutar</th></tr>
+        <?php foreach ($oz['ornek'] as $r): ?><tr><td><small><?= e((string)$r['no']) ?></small></td><td><small><?= date('d.m.Y H:i', strtotime($r['tarih'])) ?></small></td><td><b><?= e($r['ad']) ?></b></td><td><?= e($r['plaka']) ?></td><td><?= e($r['teknisyen']) ?></td><td class="r"><?= para($r['toplam']) ?></td></tr><?php endforeach; ?>
+      </table></div>
+    <?php elseif ($tur === 'cari'): ?>
       <div class="stats"><div class="stat"><div class="ic">👤</div><div><small>Yeni müşteri</small><b><?= $oz['yeni_musteri'] ?></b></div></div><div class="stat"><div class="ic">🔄</div><div><small>Zaten kayıtlı (birleşecek)</small><b><?= $oz['guncel_musteri'] ?></b></div></div>
         <div class="stat"><div class="ic">🚗</div><div><small>Yeni araç / cihaz</small><b><?= $oz['yeni_kart'] ?></b><small><?= $oz['bagli_kart'] ?> kayıtlı karta bağlanacak</small></div></div>
         <div class="stat"><div class="ic">📒</div><div><small>Açılış bakiyeleri</small><b class="down"><?= para($oz['alacak']) ?></b><small>alacak · <?= para($oz['borc']) ?> borç</small></div></div></div>

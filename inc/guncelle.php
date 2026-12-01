@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 // Veritabanı sürümü. Kod güncellendiğinde gereken tablo/veri değişiklikleri
 // ilk istekte otomatik uygulanır; kurulumu tekrarlamak gerekmez.
-const DB_SURUM = 7;
+const DB_SURUM = 8;
 
 /** schema.sql'deki tüm CREATE TABLE IF NOT EXISTS ifadelerini çalıştırır (eksik tabloları oluşturur). */
 function sema_uygula(): void
@@ -124,6 +124,13 @@ function db_guncelle(): void
         foreach (['hesap_id' => 'INT UNSIGNED NULL', 'musteri_id' => 'INT UNSIGNED NULL', 'belge_id' => 'INT UNSIGNED NULL', 'yontem' => 'VARCHAR(10) NULL'] as $k => $t) kolon_ekle('kasa', $k, $t);
         kolon_ekle('servis_odemeleri', 'hesap_id', 'INT UNSIGNED NULL');
         kolon_ekle('servis_kalemleri', 'urun_id', 'INT UNSIGNED NULL');
+    }
+    if ($s < 8) {
+        // Sürüm 8: eski programdan servis geçmişi aktarımı
+        try { db()->exec("ALTER TABLE aktarimlar MODIFY tur ENUM('cari','urun','servis') NOT NULL"); } catch (Throwable) {}
+        kolon_ekle('servisler', 'eski_no', 'VARCHAR(30) NULL');
+        kolon_ekle('servisler', 'aktarim_id', 'INT UNSIGNED NULL');
+        kolon_ekle('servis_odemeleri', 'aktarim_id', 'INT UNSIGNED NULL');
     }
     ayar_kaydet('db_surum', (string)DB_SURUM);
 }

@@ -9,6 +9,24 @@ const AKTAR_MAKS_MB = 15;
 /** Aktarım alanları: anahtar => [etiket, eşanlamlı başlıklar, grup] */
 function aktar_alanlari(string $tur): array
 {
+    if ($tur === 'servis') return [
+        'eski_no' => ['Servis kayıt no', ['servis kayıt no', 'servis kayit no', 'kayıt no', 'servis no', 'iş emri no', 'iş emri', 'fiş no', 'kayıt numarası'], 'Servis'],
+        'giris' => ['Servise giriş tarihi', ['servise giriş tarihi', 'giriş tarihi', 'giriş', 'kabul tarihi', 'geliş tarihi', 'tarih'], 'Servis'],
+        'teslim' => ['Teslim tarihi', ['teslim tarihi', 'çıkış tarihi', 'teslim', 'bitiş tarihi'], 'Servis'],
+        'durum' => ['Servis durumu', ['servis durumu', 'durum', 'durumu'], 'Servis'],
+        'teknisyen' => ['Teknisyen', ['servis teknisyeni', 'teknisyen', 'usta', 'personel'], 'Servis'],
+        'danisman' => ['Servis danışmanı', ['servis danışmanı', 'danışman', 'servis danismani'], 'Servis'],
+        'km' => ['Kilometre', ['km', 'kilometre', 'giriş km'], 'Servis'],
+        'sikayet' => ['Müşteri şikayeti / talebi', ['şikayet', 'müşteri şikayeti', 'müşteri talebi', 'talep', 'arıza'], 'Servis'],
+        'yapilan' => ['Yapılan işlemler', ['yapılan işlemler', 'yapılan işlem', 'yapılanlar', 'işlemler', 'açıklama'], 'Servis'],
+        'toplam' => ['Toplam tutar', ['toplam tutar', 'toplam tutar (₺)', 'genel toplam', 'tutar', 'toplam', 'ücret'], 'Tutar'],
+        'odenen' => ['Ödenen / tahsil edilen', ['ödenen', 'tahsil edilen', 'ödenen tutar', 'tahsilat'], 'Tutar'],
+        'kalan' => ['Kalan', ['kalan', 'kalan tutar', 'bakiye', 'kalan borç'], 'Tutar'],
+        'ad_soyad' => ['Müşteri', ['müşteri', 'musteri', 'müşteri adı', 'müşteri adı soyadı', 'cari', 'cari adı', 'ad soyad'], 'Müşteri ve araç'],
+        'telefon' => ['Telefon', ['telefon', 'tel', 'gsm', 'cep', 'cep telefonu'], 'Müşteri ve araç'],
+        'plaka' => ['Plaka', ['plaka', 'plaka no', 'araç plakası'], 'Müşteri ve araç'],
+        'arac_model' => ['Araç marka / model', ['araç seri modeli', 'araç modeli', 'araç', 'marka model', 'seri modeli', 'model'], 'Müşteri ve araç'],
+    ];
     if ($tur === 'urun') return [
         'ad' => ['Ürün / hizmet adı', ['ürün adı', 'urun adi', 'stok adı', 'stok adi', 'ürün', 'urun', 'malzeme', 'malzeme adı', 'hizmet adı', 'ad', 'adı', 'tanım', 'tanımı', 'ürün tanımı', 'stok', 'parça adı'], 'Ürün'],
         'kod' => ['Stok kodu', ['stok kodu', 'kod', 'kodu', 'ürün kodu', 'malzeme kodu', 'parça no', 'parça kodu', 'oem', 'oem no', 'ref', 'referans'], 'Ürün'],
@@ -53,7 +71,11 @@ function aktar_alanlari(string $tur): array
         'motor_no' => ['Motor no', ['motor no', 'motor numarası', 'motor'], 'Araç / cihaz'],
         'km' => ['Son kilometre', ['km', 'kilometre', 'son km', 'km bilgisi'], 'Araç / cihaz'],
         'muayene' => ['Muayene bitiş', ['muayene', 'muayene tarihi', 'muayene bitiş', 'muayene bitis'], 'Araç / cihaz'],
-        'trafik' => ['Trafik sigortası bitiş', ['trafik sigortası', 'sigorta bitiş', 'trafik'], 'Araç / cihaz'],
+        'trafik' => ['Trafik sigortası bitiş', ['trafik sigortası', 'sigorta bitiş', 'sigorta bitiş tarihi', 'trafik sigortası bitiş', 'trafik'], 'Araç / cihaz'],
+        'motor_gucu' => ['Motor gücü', ['motor gücü', 'motor gucu', 'beygir', 'hp', 'güç'], 'Araç / cihaz'],
+        'motor_hacmi' => ['Motor hacmi', ['motor hacmi', 'silindir hacmi', 'cc'], 'Araç / cihaz'],
+        'bakim_tarih' => ['Sonraki bakım tarihi', ['sonraki bakım tarihi', 'bakım tarihi'], 'Araç / cihaz'],
+        'bakim_km' => ['Sonraki bakım km', ['sonraki bakım km', 'bakım km'], 'Araç / cihaz'],
         'kasko' => ['Kasko bitiş', ['kasko', 'kasko bitiş'], 'Araç / cihaz'],
         'cihaz' => ['Cihaz türü', ['cihaz', 'cihaz türü', 'cihaz tipi', 'ürün türü'], 'Araç / cihaz'],
         'seri_no' => ['Cihaz seri no', ['seri no', 'seri numarası', 'serial', 'seri no.'], 'Araç / cihaz'],
@@ -189,59 +211,96 @@ function xml2003_oku(string $xml): array
     return $out;
 }
 
-/** .xlsx: ilk çalışma sayfasını okur (paylaşılan metinler, satır içi metinler, sayılar). */
+/** .xlsx: ilk çalışma sayfasını okur (paylaşılan metinler, satır içi metinler, sayılar, tarihler).
+ *  Ad alanı önekli ("x:row") ve BOM'lu dosyaları da (bazı servis programlarının çıktıları) okur. */
+const XLSX_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+const XLSX_REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+
+function xlsx_xml(?string $s): ?SimpleXMLElement
+{
+    if ($s === null) return null;
+    $s = preg_replace('/^\xEF\xBB\xBF/', '', ltrim($s, "\xEF\xBB\xBF \r\n\t"));
+    $x = @simplexml_load_string($s, 'SimpleXMLElement', LIBXML_NONET | LIBXML_COMPACT | LIBXML_PARSEHUGE);
+    return $x === false ? null : $x;
+}
+
+/** Bir hücrenin / paylaşılan metnin düz yazısı (biçimli parçalar birleştirilir). */
+function xlsx_metin(SimpleXMLElement $el): string
+{
+    $t = '';
+    foreach ($el->xpath('.//*[local-name()="t"]') ?: [] as $p) {
+        // Fonetik (rPh) içindekileri atla
+        $ust = $p->xpath('ancestor::*[local-name()="rPh"]');
+        if (!$ust) $t .= (string)$p;
+    }
+    return $t;
+}
+
 function xlsx_oku(string $yol): array
 {
     if (!class_exists('ZipArchive')) throw new RuntimeException('Sunucuda ZIP desteği yok. Dosyayı CSV olarak kaydedip yükleyin.');
     $z = new ZipArchive();
     if ($z->open($yol) !== true) throw new RuntimeException('Excel dosyası açılamadı.');
-    $oku = function (string $ad) use ($z) { $s = $z->getFromName($ad); return $s === false ? null : $s; };
-    $xml = fn(?string $s) => $s === null ? null : @simplexml_load_string($s, 'SimpleXMLElement', LIBXML_NONET | LIBXML_COMPACT);
+    // Dosya adları büyük/küçük harf ve baştaki "/" farkı gözetmeden bulunur
+    $adlar = [];
+    for ($i = 0; $i < $z->numFiles; $i++) { $n = (string)$z->getNameIndex($i); $adlar[strtolower(ltrim($n, '/'))] = $n; }
+    $oku = function (string $ad) use ($z, $adlar) { $g = $adlar[strtolower(ltrim($ad, '/'))] ?? null; if ($g === null) return null; $s = $z->getFromName($g); return $s === false ? null : $s; };
     // İlk sayfanın yolu
-    $sayfa = 'xl/worksheets/sheet1.xml';
-    $wb = $xml($oku('xl/workbook.xml'));
-    $rels = $xml($oku('xl/_rels/workbook.xml.rels'));
-    if ($wb && $rels && isset($wb->sheets->sheet[0])) {
-        $rid = (string)$wb->sheets->sheet[0]->attributes('http://schemas.openxmlformats.org/officeDocument/2006/relationships')['id'];
-        foreach ($rels->Relationship as $r) if ((string)$r['Id'] === $rid) { $t = ltrim((string)$r['Target'], '/'); $sayfa = str_starts_with($t, 'xl/') ? $t : 'xl/' . $t; }
+    $sayfa = null;
+    $wb = xlsx_xml($oku('xl/workbook.xml'));
+    $rels = xlsx_xml($oku('xl/_rels/workbook.xml.rels'));
+    if ($wb !== null && $rels !== null) {
+        $sh = $wb->xpath('//*[local-name()="sheets"]/*[local-name()="sheet"]');
+        if ($sh) {
+            $rid = (string)($sh[0]->attributes(XLSX_REL_NS)['id'] ?? '');
+            foreach ($rels->xpath('//*[local-name()="Relationship"]') ?: [] as $r) if ((string)$r['Id'] === $rid) {
+                $t = ltrim((string)$r['Target'], '/');
+                $sayfa = str_starts_with(strtolower($t), 'xl/') ? $t : 'xl/' . $t;
+            }
+        }
     }
+    if (!$sayfa || $oku($sayfa) === null) foreach ($adlar as $k => $n) if (preg_match('#^xl/worksheets/[^/]+\.xml$#', $k)) { $sayfa = $n; break; }
     $paylasilan = [];
-    if ($ss = $xml($oku('xl/sharedStrings.xml'))) foreach ($ss->si as $si) {
-        if (isset($si->t)) $paylasilan[] = (string)$si->t;
-        else { $t = ''; foreach ($si->r as $r) $t .= (string)$r->t; $paylasilan[] = $t; }
-    }
+    if (($ss = xlsx_xml($oku('xl/sharedStrings.xml'))) !== null) foreach ($ss->xpath('//*[local-name()="si"]') ?: [] as $si) $paylasilan[] = xlsx_metin($si);
     // Tarih biçimli hücre stilleri
     $tarihStil = [];
-    if ($st = $xml($oku('xl/styles.xml'))) {
+    if (($st = xlsx_xml($oku('xl/styles.xml'))) !== null) {
         $ozel = [];
-        if (isset($st->numFmts)) foreach ($st->numFmts->numFmt as $nf) if (preg_match('/[dy]/i', preg_replace('/"[^"]*"|\[[^\]]*\]/', '', (string)$nf['formatCode']))) $ozel[(int)$nf['numFmtId']] = true;
+        foreach ($st->xpath('//*[local-name()="numFmts"]/*[local-name()="numFmt"]') ?: [] as $nf)
+            if (preg_match('/[dy]/i', preg_replace('/"[^"]*"|\[[^\]]*\]/', '', (string)$nf['formatCode']))) $ozel[(int)$nf['numFmtId']] = true;
         $i = 0;
-        if (isset($st->cellXfs)) foreach ($st->cellXfs->xf as $xf) { $id = (int)$xf['numFmtId']; if (($id >= 14 && $id <= 22) || ($id >= 45 && $id <= 47) || isset($ozel[$id])) $tarihStil[$i] = true; $i++; }
+        foreach ($st->xpath('//*[local-name()="cellXfs"]/*[local-name()="xf"]') ?: [] as $xf) { $id = (int)$xf['numFmtId']; if (($id >= 14 && $id <= 22) || ($id >= 45 && $id <= 47) || isset($ozel[$id])) $tarihStil[$i] = true; $i++; }
     }
-    $icerik = $oku($sayfa);
+    $icerik = $sayfa ? $oku($sayfa) : null;
     $z->close();
     if ($icerik === null) throw new RuntimeException('Excel dosyasında çalışma sayfası bulunamadı.');
+    $icerik = preg_replace('/^\xEF\xBB\xBF/', '', ltrim($icerik, "\xEF\xBB\xBF \r\n\t"));
     $r = new XMLReader();
-    $r->XML($icerik, null, LIBXML_NONET | LIBXML_COMPACT);
+    if (!$r->XML($icerik, null, LIBXML_NONET | LIBXML_COMPACT | LIBXML_PARSEHUGE)) throw new RuntimeException('Excel sayfası okunamadı.');
     $out = [];
-    $sutun = fn(string $ref) => array_reduce(str_split(preg_replace('/\d+/', '', $ref)), fn($a, $c) => $a * 26 + ord($c) - 64, 0) - 1;
-    while ($r->read()) {
+    $sutun = fn(string $ref) => array_reduce(str_split(preg_replace('/[^A-Z]/', '', strtoupper($ref))), fn($a, $c) => $a * 26 + ord($c) - 64, 0) - 1;
+    while (@$r->read()) {
         if ($r->nodeType !== XMLReader::ELEMENT || $r->localName !== 'row') continue;
         $satirNo = (int)$r->getAttribute('r');
-        $node = @simplexml_load_string($r->readOuterXml());
-        if (!$node) continue;
+        $node = xlsx_xml($r->readOuterXml());
+        if ($node === null) continue; // (öneksiz çocukları olmayan öğe false sayılır; null ile kontrol edilir)
         $satir = [];
-        foreach ($node->c as $c) {
-            $tip = (string)$c['t'];
-            $v = match ($tip) {
-                's' => $paylasilan[(int)$c->v] ?? '',
-                'inlineStr' => isset($c->is) ? html_entity_decode(strip_tags((string)$c->is->asXML()), ENT_QUOTES | ENT_XML1, 'UTF-8') : '',
-                'b' => (string)$c->v === '1' ? 'DOĞRU' : 'YANLIŞ',
-                default => (string)$c->v,
-            };
-            if ($tip === '' && $v !== '' && is_numeric($v) && isset($tarihStil[(int)$c['s']]) && (float)$v > 1 && (float)$v < 80000) $v = date('Y-m-d', (int)round(((float)$v - 25569) * 86400));
-            elseif ($tip === '' && is_numeric($v) && str_contains(strtolower($v), 'e') === false && str_contains($v, '.')) $v = rtrim(rtrim(sprintf('%.6F', (float)$v), '0'), '.');
-            $i = isset($c['r']) ? $sutun((string)$c['r']) : count($satir);
+        foreach ($node->children(XLSX_NS)->c ?: ($node->c ?: []) as $c) {
+            $ch = $c->children(XLSX_NS);
+            $vEl = isset($ch->v) ? $ch->v : ($c->v ?? null);
+            $v = $vEl !== null ? (string)$vEl : '';
+            $at = $c->attributes(); // ad alanlı erişimden sonra öneksiz özellikler böyle okunur
+            $tip = (string)($at['t'] ?? '');
+            if ($tip === 's') $v = $paylasilan[(int)$v] ?? '';
+            elseif ($tip === 'inlineStr') $v = xlsx_metin($c);
+            elseif ($tip === 'b') $v = $v === '1' ? 'DOĞRU' : 'YANLIŞ';
+            elseif (($tip === '' || $tip === 'n') && $v !== '' && is_numeric($v)) {
+                if (isset($tarihStil[(int)($at['s'] ?? 0)]) && (float)$v > 1 && (float)$v < 80000) {
+                    $ts = (int)round(((float)$v - 25569) * 86400);
+                    $v = fmod((float)$v, 1.0) > 0.00001 ? gmdate('Y-m-d H:i', $ts) : gmdate('Y-m-d', $ts);
+                } elseif (!str_contains(strtolower($v), 'e') && str_contains($v, '.')) $v = rtrim(rtrim(sprintf('%.6F', (float)$v), '0'), '.');
+            }
+            $i = isset($at['r']) ? $sutun((string)$at['r']) : count($satir);
             while (count($satir) < $i) $satir[] = '';
             $satir[$i] = trim($v);
         }
@@ -304,6 +363,75 @@ function tarih_coz(string $s): ?string
     return null;
 }
 
+/** "30.11.2026 10:22", "2026-11-30 10:22", Excel seri sayısı → "Y-m-d H:i:s" */
+function tarih_saat_coz(string $s): ?string
+{
+    $s = trim($s);
+    if ($s === '') return null;
+    if (is_numeric($s) && (float)$s > 20000 && (float)$s < 80000) return gmdate('Y-m-d H:i:s', (int)round(((float)$s - 25569) * 86400));
+    $t = tarih_coz($s);
+    if (!$t) return null;
+    return $t . (preg_match('/(\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/', $s, $m) ? sprintf(' %02d:%02d:%02d', min(23, (int)$m[1]), min(59, (int)$m[2]), (int)($m[3] ?? 0)) : ' 09:00:00');
+}
+
+/** Türk plakasını boşluklu yazar: 55LJ273 → 55 LJ 273. Plaka biçiminde değilse olduğu gibi bırakır. */
+function plaka_bicim(string $p): string
+{
+    $p = tr_upper(trim(preg_replace('/[\s,;.]+/u', ' ', $p)), " \t");
+    $sade = preg_replace('/\s+/', '', $p);
+    return preg_match('/^(\d{2})([A-ZÇĞİÖŞÜ]{1,3})(\d{2,5})$/u', $sade, $m) ? "$m[1] $m[2] $m[3]" : trim($p);
+}
+
+/** "MURAT AKMAN - ÖZ AKMAN NAKLİYAT LTD.ŞTİ" → [yetkili/kısa ad, ticari ünvan] */
+function musteri_ad_ayir(string $ad): array
+{
+    $ad = trim(preg_replace('/\s+/u', ' ', $ad));
+    $sirket = fn($x) => (bool)preg_match('/\b(LTD|ŞTİ|STI|A\.?Ş|AŞ|ŞİRKETİ|LİMİTED|ANONİM|SAN\.?|TİC\.?|TİCARET|SANAYİ|MÜDÜRLÜĞÜ|KOOPERATİF|BELEDİYE|VAKFI|DERNEĞİ)\b/iu', $x);
+    $p = preg_split('/\s+-\s+/u', $ad, 2);
+    if (count($p) === 2 && $p[0] !== '' && $p[1] !== '') {
+        [$a, $b] = $p;
+        if ($sirket($a) && !$sirket($b)) [$a, $b] = [$b, $a];
+        if ($sirket($b) || mb_strlen($b) > mb_strlen($a)) return [mb_substr($a, 0, 100), mb_substr($b, 0, 150)];
+    }
+    return [mb_substr($ad, 0, 100), $sirket($ad) ? mb_substr($ad, 0, 150) : null];
+}
+
+/** "Ford Trucks CARGO 2532" → ['marka' => 'Ford Trucks', 'seri' => 'CARGO 2532'] (bilinen marka listesine göre) */
+function arac_model_ayir(string $s, string $sektor): array
+{
+    $s = trim(preg_replace('/\s+/u', ' ', $s));
+    if ($s === '') return [];
+    $markalar = array_merge(marka_listesi($sektor === 'agir' ? 'agir' : 'oto'), marka_listesi($sektor === 'agir' ? 'oto' : 'agir'), ['Mercedes - Benz Trucks', 'Mercedes-Benz Trucks', 'Volvo Trucks', 'Mitsubishi Fuso -Temsa', 'Noble', 'Askam']);
+    usort($markalar, fn($a, $b) => mb_strlen($b) - mb_strlen($a));
+    $n = fn($x) => tr_lower(preg_replace('/[\s-]+/u', '', $x));
+    foreach ($markalar as $m) {
+        $uz = mb_strlen($m);
+        for ($k = min(mb_strlen($s), $uz + 3); $k >= max(1, $uz - 3); $k--) {
+            $bas = mb_substr($s, 0, $k);
+            if ($n($bas) === $n($m) && ($k === mb_strlen($s) || mb_substr($s, $k, 1) === ' ')) return ['marka' => trim($bas), 'seri' => trim(mb_substr($s, $k))];
+        }
+    }
+    $p = explode(' ', $s, 2);
+    return ['marka' => $p[0], 'seri' => $p[1] ?? ''];
+}
+
+/** Araç / cihaz kartını bulur ya da açar; eksik bilgileri tamamlar, müşteriye bağlar. Dönüş: [kart id, yeni mi] */
+function aktar_kart_kaydet(int $uid, array $kart, ?int $mid, int $aktarimId): array
+{
+    $kvar = $kart['anahtar'] ? row('SELECT * FROM kartlar WHERE usta_id = ? AND anahtar = ? ORDER BY id DESC LIMIT 1', [$uid, $kart['anahtar']]) : null;
+    if ($kvar) {
+        $eski = json_decode((string)$kvar['ozel'], true) ?: [];
+        $ozel = $eski + $kart['ozel']; // var olan bilgiler korunur, eksikler tamamlanır
+        foreach ($kart['ozel'] as $k => $v) if (($eski[$k] ?? '') === '') $ozel[$k] = $v;
+        q('UPDATE kartlar SET musteri_id = COALESCE(musteri_id, ?), ozel = ?, baslik = ?, notlar = COALESCE(notlar, ?) WHERE id = ?',
+            [$mid, json_encode($ozel, JSON_UNESCAPED_UNICODE), mb_substr(servis_baslik($kvar['sektor'], $ozel), 0, 200), $kart['notlar'] ?? null, $kvar['id']]);
+        return [(int)$kvar['id'], false];
+    }
+    q('INSERT INTO kartlar (usta_id, musteri_id, sektor, anahtar, baslik, ozel, notlar, aktarim_id) VALUES (?,?,?,?,?,?,?,?)',
+        [$uid, $mid, $kart['sektor'], $kart['anahtar'], mb_substr(servis_baslik($kart['sektor'], $kart['ozel']), 0, 200), json_encode($kart['ozel'], JSON_UNESCAPED_UNICODE), $kart['notlar'] ?? null, $aktarimId]);
+    return [(int)db()->lastInsertId(), true];
+}
+
 /** Bir satırı alan => değer dizisine çevirir. */
 function aktar_satir(array $r, array $esles): array
 {
@@ -316,8 +444,10 @@ function aktar_satir(array $r, array $esles): array
 function aktar_cari_coz(array $v, array $ops): array
 {
     $not = [];
-    $ad = mb_substr(preg_replace('/\s+/u', ' ', $v['ad_soyad'] ?? ''), 0, 100);
+    $ad = mb_substr(preg_replace('/\s+/u', ' ', $v['ad_soyad'] ?? ''), 0, 160);
     $unvan = mb_substr(preg_replace('/\s+/u', ' ', $v['unvan'] ?? ''), 0, 150);
+    if ($ad !== '' && $unvan === '') { [$ad, $u2] = musteri_ad_ayir($ad); $unvan = (string)$u2; }
+    $ad = mb_substr($ad, 0, 100);
     if ($ad === '' && $unvan !== '') $ad = mb_substr($unvan, 0, 100);
     $tel = null;
     if (!empty($v['telefon'])) { $t = tel_temizle($v['telefon']); if (tel_gecerli($t)) $tel = $t; else $not[] = 'Tel: ' . $v['telefon']; }
@@ -351,7 +481,7 @@ function aktar_cari_coz(array $v, array $ops): array
     ];
     // Araç / cihaz kartı
     $kart = null;
-    $plaka = tr_upper(preg_replace('/\s+/u', ' ', trim($v['plaka'] ?? '')));
+    $plaka = plaka_bicim($v['plaka'] ?? '');
     if ($plaka !== '' && anahtar_norm($plaka) !== '') {
         $sektor = in_array($ops['sektor'], ['arac', 'agir'], true) ? $ops['sektor'] : 'arac';
         $kart = ['sektor' => $sektor, 'anahtar' => anahtar_norm($plaka), 'ozel' => ['plaka' => $plaka]];
@@ -360,13 +490,19 @@ function aktar_cari_coz(array $v, array $ops): array
     }
     if ($kart) {
         $alanlar = array_column(sektorler()[$kart['sektor']]['alanlar'], null, 0);
-        foreach (['marka', 'seri', 'model', 'yil', 'renk', 'yakit', 'vites', 'sasi', 'motor_no', 'muayene', 'trafik', 'kasko'] as $k) {
+        if (!empty($v['arac_model']) && empty($v['marka'])) $v += arac_model_ayir($v['arac_model'], $kart['sektor']);
+        foreach (['marka', 'seri', 'model', 'yil', 'renk', 'yakit', 'vites', 'motor_gucu', 'motor_hacmi', 'sasi', 'motor_no', 'muayene', 'trafik', 'kasko'] as $k) {
             if (empty($v[$k]) || !isset($alanlar[$k]) || isset($kart['ozel'][$k]) && $kart['ozel'][$k] !== '') continue;
             $kart['ozel'][$k] = $alanlar[$k][2] === 'date' ? (tarih_coz($v[$k]) ?? '') : mb_substr($v[$k], 0, 80);
         }
         if (!empty($v['yil'])) $kart['ozel']['yil'] = preg_replace('/\D/', '', $v['yil']) ?: $v['yil'];
         $kart['ozel'] = array_filter($kart['ozel'], fn($x) => $x !== '' && $x !== null);
-        $kart['notlar'] = !empty($v['km']) ? 'Son bilinen km: ' . $v['km'] : null;
+        $not = [];
+        if (!empty($v['km']) && (int)preg_replace('/\D/', '', $v['km']) > 1) $not[] = 'Son bilinen km: ' . $v['km'];
+        if (!empty($v['bakim_tarih']) && ($bt = tarih_coz($v['bakim_tarih']))) $not[] = 'Sonraki bakım: ' . date('d.m.Y', strtotime($bt));
+        if (!empty($v['bakim_km'])) $not[] = 'Sonraki bakım km: ' . $v['bakim_km'];
+        if (!empty($v['seri']) && !isset($alanlar['seri']) && empty($kart['ozel']['model'])) $kart['ozel']['model'] = mb_substr($v['seri'], 0, 80);
+        $kart['notlar'] = $not ? implode(' · ', $not) : null;
         if (isset($kart['ozel']['sasi'])) $kart['ozel']['sasi'] = tr_upper($kart['ozel']['sasi']);
     }
     return [$m, $bakiye, $kart];
@@ -396,6 +532,14 @@ function aktar_cari(int $uid, array $satirlar, array $esles, array $ops, bool $c
         if (!$v) continue;
         $oz['satir']++;
         [$m, $bakiye, $kart] = aktar_cari_coz($v, $ops);
+        if (mb_strlen($m['ad_soyad']) < 2 && $kart) {
+            // Müşterisi olmayan araç / cihaz listesi: sadece kart açılır (müşteri ilk serviste bağlanır)
+            if (count($oz['ornek']) < 12) $oz['ornek'][] = ['ad' => '—', 'tel' => null, 'kart' => ($kart['ozel']['plaka'] ?? '') . (isset($kart['ozel']['marka']) ? ' · ' . $kart['ozel']['marka'] . ' ' . ($kart['ozel']['seri'] ?? $kart['ozel']['model'] ?? '') : ''), 'bakiye' => null, 'tur' => 'musteri'];
+            if (!$calistir) { ($kart['anahtar'] && val('SELECT id FROM kartlar WHERE usta_id = ? AND anahtar = ?', [$uid, $kart['anahtar']])) ? $oz['bagli_kart']++ : $oz['yeni_kart']++; continue; }
+            [, $yeni] = aktar_kart_kaydet($uid, $kart, null, $aktarimId);
+            $yeni ? $oz['yeni_kart']++ : $oz['bagli_kart']++;
+            continue;
+        }
         if (mb_strlen($m['ad_soyad']) < 2) {
             $oz['atlanan']++;
             if (count($oz['hatalar']) < 30) $oz['hatalar'][] = ($no + 1) . '. satır: müşteri adı yok' . ($kart ? ' (' . ($kart['ozel']['plaka'] ?? '') . ')' : '');
@@ -433,16 +577,8 @@ function aktar_cari(int $uid, array $satirlar, array $esles, array $ops, bool $c
             $oz['yeni_musteri']++;
         }
         if ($kart) {
-            $kvar = $kart['anahtar'] ? row('SELECT * FROM kartlar WHERE usta_id = ? AND anahtar = ? ORDER BY id DESC LIMIT 1', [$uid, $kart['anahtar']]) : null;
-            if ($kvar) {
-                $ozel = array_merge($kart['ozel'], json_decode((string)$kvar['ozel'], true) ?: []); // var olan bilgiler korunur
-                q('UPDATE kartlar SET musteri_id = COALESCE(musteri_id, ?), ozel = ?, notlar = COALESCE(notlar, ?) WHERE id = ?', [$mid, json_encode($ozel, JSON_UNESCAPED_UNICODE), $kart['notlar'], $kvar['id']]);
-                $oz['bagli_kart']++;
-            } else {
-                q('INSERT INTO kartlar (usta_id, musteri_id, sektor, anahtar, baslik, ozel, notlar, aktarim_id) VALUES (?,?,?,?,?,?,?,?)',
-                    [$uid, $mid, $kart['sektor'], $kart['anahtar'], mb_substr(servis_baslik($kart['sektor'], $kart['ozel']), 0, 200), json_encode($kart['ozel'], JSON_UNESCAPED_UNICODE), $kart['notlar'], $aktarimId]);
-                $oz['yeni_kart']++;
-            }
+            [, $yeni] = aktar_kart_kaydet($uid, $kart, $mid, $aktarimId);
+            $yeni ? $oz['yeni_kart']++ : $oz['bagli_kart']++;
         }
     }
     $oz['onceki'] = $onceki;
@@ -502,13 +638,125 @@ function aktar_urun(int $uid, array $satirlar, array $esles, array $ops, bool $c
     return $oz;
 }
 
+/** Eski programdaki servis durumunu karşılığına çevirir. */
+function aktar_durum(string $d): string
+{
+    $d = tr_lower($d);
+    return match (true) {
+        $d === '' || str_contains($d, 'teslim edil') || str_contains($d, 'kapan') || str_contains($d, 'tamamlan') || str_contains($d, 'bitti') => 'teslim',
+        str_contains($d, 'iptal') || str_contains($d, 'vazge') => 'iptal',
+        str_contains($d, 'hazır') || str_contains($d, 'hazir') => 'hazir',
+        str_contains($d, 'parça') || str_contains($d, 'parca') => 'parca',
+        str_contains($d, 'kabul') || str_contains($d, 'bekli') || str_contains($d, 'alın') => 'kabul',
+        default => 'islemde',
+    };
+}
+
+/**
+ * Servis geçmişi aktarımı: her satır bir servis kaydı olur; müşteri ve araç kartı bulunur ya da açılır.
+ * Ödeme bilgisi yoksa teslim edilmiş kayıtlar ödenmiş kabul edilir (kasaya işlenmez).
+ */
+function aktar_servis(int $uid, array $satirlar, array $esles, array $ops, bool $calistir, int $aktarimId = 0): array
+{
+    $oz = ['satir' => 0, 'yeni_servis' => 0, 'tekrar' => 0, 'yeni_musteri' => 0, 'guncel_musteri' => 0, 'yeni_kart' => 0, 'bagli_kart' => 0, 'atlanan' => 0,
+        'ciro' => 0.0, 'odendi_kabul' => 0, 'acik_alacak' => 0.0, 'hatalar' => [], 'ornek' => []];
+    $odemeVar = in_array('odenen', $esles, true) || in_array('kalan', $esles, true);
+    // Kayıtlar eskiden yeniye işlenir ki servis numaraları sırayla verilsin
+    $kayitlar = [];
+    foreach ($satirlar as $no => $r) {
+        $v = aktar_satir($r, $esles);
+        if (!$v) continue;
+        $oz['satir']++;
+        $giris = tarih_saat_coz($v['giris'] ?? '') ?? tarih_saat_coz($v['teslim'] ?? '');
+        if (!$giris) { $oz['atlanan']++; if (count($oz['hatalar']) < 30) $oz['hatalar'][] = ($no + 1) . '. satır: giriş tarihi yok'; continue; }
+        if (empty($v['ad_soyad']) && empty($v['plaka'])) { $oz['atlanan']++; if (count($oz['hatalar']) < 30) $oz['hatalar'][] = ($no + 1) . '. satır: müşteri ve plaka yok'; continue; }
+        $kayitlar[] = [$giris, $no, $v];
+    }
+    usort($kayitlar, fn($a, $b) => strcmp($a[0], $b[0]) ?: $a[1] <=> $b[1]);
+    $sira = (int)val('SELECT COALESCE(MAX(no), 0) FROM servisler WHERE usta_id = ?', [$uid]);
+    $musteriOnbellek = [];
+    $gorulenM = []; $gorulenK = [];
+    foreach ($kayitlar as [$giris, $no, $v]) {
+        [$m, , $kart] = aktar_cari_coz($v, $ops + ['cari_tur' => 'musteri', 'isaret' => 'normal']);
+        $toplam = isset($v['toplam']) ? abs(sayi_coz($v['toplam'])[0]) : 0.0;
+        $durum = aktar_durum($v['durum'] ?? '');
+        $teslim = $durum === 'teslim' ? (tarih_saat_coz($v['teslim'] ?? '') ?? $giris) : null;
+        $odenen = isset($v['odenen']) ? abs(sayi_coz($v['odenen'])[0]) : (isset($v['kalan']) ? max(0, $toplam - abs(sayi_coz($v['kalan'])[0])) : ($durum === 'teslim' ? $toplam : 0.0));
+        $odenen = min($odenen, $toplam);
+        $eskiNo = mb_substr(trim($v['eski_no'] ?? ''), 0, 30) ?: null;
+        $anahtar = $kart['anahtar'] ?? null;
+        // Daha önce aktarılmış mı? (aynı eski kayıt no + plaka, yoksa aynı giriş zamanı + plaka)
+        $var = $eskiNo ? val('SELECT id FROM servisler WHERE usta_id = ? AND eski_no = ? AND (anahtar <=> ?)', [$uid, $eskiNo, $anahtar])
+                       : val('SELECT id FROM servisler WHERE usta_id = ? AND giris_tarihi = ? AND (anahtar <=> ?)', [$uid, $giris, $anahtar]);
+        if ($var) { $oz['tekrar']++; continue; }
+        $oz['ciro'] += $toplam;
+        if (!$odemeVar && $durum === 'teslim' && $toplam > 0) $oz['odendi_kabul']++;
+        if ($durum !== 'iptal') $oz['acik_alacak'] += $toplam - $odenen;
+        if (count($oz['ornek']) < 12) $oz['ornek'][] = ['no' => $eskiNo, 'tarih' => $giris, 'ad' => $m['unvan'] ?: $m['ad_soyad'], 'plaka' => $kart['ozel']['plaka'] ?? '', 'toplam' => $toplam, 'durum' => $durum, 'teknisyen' => $v['teknisyen'] ?? ''];
+        // Müşteri
+        $mid = null;
+        if (mb_strlen($m['ad_soyad']) >= 2) {
+            $mk = mb_strtolower($m['ad_soyad'] . '|' . $m['unvan'] . '|' . $m['telefon']);
+            if (isset($musteriOnbellek[$mk])) $mid = $musteriOnbellek[$mk];
+            else {
+                $mvar = aktar_musteri_bul($uid, $m) ?? ($m['unvan'] ? row('SELECT * FROM musteriler WHERE usta_id = ? AND unvan = ? LIMIT 1', [$uid, $m['unvan']]) : null);
+                if (!$calistir) { if (!isset($gorulenM[$mk])) { $mvar ? $oz['guncel_musteri']++ : $oz['yeni_musteri']++; } $gorulenM[$mk] = true; }
+                elseif ($mvar) { $mid = (int)$mvar['id']; $oz['guncel_musteri']++; }
+                else {
+                    q('INSERT INTO musteriler (usta_id, tip, ad_soyad, unvan, telefon, cari_tur, aktarim_id) VALUES (?,?,?,?,?,?,?)',
+                        [$uid, $m['unvan'] ? 'kurumsal' : 'bireysel', $m['ad_soyad'], $m['unvan'], $m['telefon'], 'musteri', $aktarimId]);
+                    $mid = (int)db()->lastInsertId(); $oz['yeni_musteri']++;
+                }
+                if ($calistir) $musteriOnbellek[$mk] = $mid;
+            }
+        }
+        if (!$calistir) {
+            if ($kart && !isset($gorulenK[$anahtar])) { ($anahtar && val('SELECT id FROM kartlar WHERE usta_id = ? AND anahtar = ?', [$uid, $anahtar])) ? $oz['bagli_kart']++ : $oz['yeni_kart']++; $gorulenK[$anahtar] = true; }
+            $oz['yeni_servis']++;
+            continue;
+        }
+        // Araç kartı
+        $kartRow = null;
+        if ($kart) {
+            [$kid, $yeni] = aktar_kart_kaydet($uid, $kart, $mid, $aktarimId);
+            if (!isset($gorulenK[$anahtar])) { $yeni ? $oz['yeni_kart']++ : $oz['bagli_kart']++; $gorulenK[$anahtar] = true; }
+            $kartRow = row('SELECT * FROM kartlar WHERE id = ?', [$kid]);
+        }
+        $sektor = $kartRow['sektor'] ?? (in_array($ops['sektor'], ['arac', 'agir'], true) ? $ops['sektor'] : 'arac');
+        $km = isset($v['km']) ? (int)preg_replace('/\D/', '', $v['km']) : 0;
+        $sira++;
+        q('INSERT INTO servisler (usta_id, no, sektor, musteri_ad, musteri_tel, musteri_firma, anahtar, baslik, ozel, sikayet, yapilan, kontrol, durum, giris_tarihi, teslim_tarihi, kdv, rapor_token,
+            musteri_id, kart_id, danisman, teknisyen, km, eski_no, aktarim_id, guncelleme) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())', [
+            $uid, $sira, $sektor, mb_substr($m['ad_soyad'] ?: ($m['unvan'] ?: 'Müşteri'), 0, 100), $m['telefon'], $m['unvan'] ? mb_substr($m['unvan'], 0, 120) : null,
+            $anahtar, mb_substr($kartRow['baslik'] ?? ($kart['ozel']['plaka'] ?? 'Servis kaydı'), 0, 200), $kartRow['ozel'] ?? null,
+            mb_substr($v['sikayet'] ?? '', 0, 3000) ?: null, mb_substr($v['yapilan'] ?? '', 0, 3000) ?: null, '[]', $durum, $giris, $teslim, 0, bin2hex(random_bytes(16)),
+            $mid, $kartRow['id'] ?? null, mb_substr(preg_replace('/\s+/u', ' ', $v['danisman'] ?? ''), 0, 100) ?: null, mb_substr(preg_replace('/\s+/u', ' ', $v['teknisyen'] ?? ''), 0, 100) ?: null,
+            $km > 1 ? $km : null, $eskiNo, $aktarimId,
+        ]);
+        $sid = (int)db()->lastInsertId();
+        if ($toplam > 0) q("INSERT INTO servis_kalemleri (servis_id, tur, aciklama, adet, birim_fiyat, birim, kdv, sira) VALUES (?, 'iscilik', ?, 1, ?, 'Hizmet', 0, 0)",
+            [$sid, 'Servis işlemleri (eski programdan aktarıldı' . ($eskiNo ? ', kayıt no ' . $eskiNo : '') . ')', $toplam]);
+        if ($odenen > 0) q("INSERT INTO servis_odemeleri (servis_id, tutar, yontem, tarih, aciklama, hesap_id, aktarim_id) VALUES (?, ?, 'diger', ?, ?, NULL, ?)",
+            [$sid, $odenen, substr($teslim ?? $giris, 0, 10), $odemeVar ? 'Eski programdan aktarıldı' : 'Eski programda teslim edildi (ödendi kabul edildi)', $aktarimId]);
+        $oz['yeni_servis']++;
+    }
+    $oz['onceki'] = [];
+    return $oz;
+}
+
 /** Aktarımı geri alır: hareketi olmayan yeni kayıtları siler, güncellenenlerin eski değerlerini geri yükler. */
 function aktarim_geri_al(array $a): array
 {
     $id = (int)$a['id']; $uid = (int)$a['usta_id'];
     $onceki = json_decode((string)$a['onceki'], true) ?: [];
     $silinen = 0; $kalan = 0;
-    if ($a['tur'] === 'cari') {
+    if ($a['tur'] === 'servis') {
+        $n = (int)val('SELECT COUNT(*) FROM servisler WHERE usta_id = ? AND aktarim_id = ?', [$uid, $id]);
+        q('DELETE FROM stok_hareketleri WHERE servis_id IN (SELECT id FROM servisler WHERE usta_id = ? AND aktarim_id = ?)', [$uid, $id]);
+        q('DELETE FROM servisler WHERE usta_id = ? AND aktarim_id = ?', [$uid, $id]);
+        $silinen += $n;
+    }
+    if ($a['tur'] === 'cari' || $a['tur'] === 'servis') {
         foreach (rows('SELECT k.id FROM kartlar k WHERE k.usta_id = ? AND k.aktarim_id = ?', [$uid, $id]) as $k) {
             if (val('SELECT id FROM servisler WHERE kart_id = ? LIMIT 1', [$k['id']])) { $kalan++; continue; }
             q('DELETE FROM kartlar WHERE id = ?', [$k['id']]); $silinen++;
@@ -516,7 +764,9 @@ function aktarim_geri_al(array $a): array
         foreach (rows('SELECT m.id FROM musteriler m WHERE m.usta_id = ? AND m.aktarim_id = ?', [$uid, $id]) as $m) {
             $mid = (int)$m['id'];
             if (val('SELECT id FROM servisler WHERE musteri_id = ? LIMIT 1', [$mid]) || val('SELECT id FROM belgeler WHERE musteri_id = ? LIMIT 1', [$mid])
-                || val('SELECT id FROM kasa WHERE musteri_id = ? LIMIT 1', [$mid]) || val('SELECT id FROM kartlar WHERE musteri_id = ? LIMIT 1', [$mid])) { $kalan++; continue; }
+                || val('SELECT id FROM kasa WHERE musteri_id = ? LIMIT 1', [$mid]) || val('SELECT id FROM randevular WHERE musteri_id = ? LIMIT 1', [$mid])) { $kalan++; continue; }
+            // Başka aktarımdan gelen araç kartlarındaki bağlantı kaldırılır, müşteri silinir
+            q('UPDATE kartlar SET musteri_id = NULL WHERE musteri_id = ?', [$mid]);
             q('DELETE FROM musteriler WHERE id = ?', [$mid]); $silinen++;
         }
         foreach ($onceki as $mid => $b) q('UPDATE musteriler SET acilis_bakiye = ? WHERE id = ? AND usta_id = ?', [$b, (int)$mid, $uid]);
@@ -609,21 +859,33 @@ function aktar_icerik_tahmin(array $satirlar, int $bs, array $esles, string $tur
 function aktar_otomatik(array $satirlar, string $dosyaAdi, string $ipucu = ''): array
 {
     $sonuc = [];
-    foreach (['cari', 'urun'] as $tur) {
+    foreach (['cari', 'urun', 'servis'] as $tur) {
         $bs = baslik_satiri_bul($satirlar, $tur);
         $es = aktar_otomatik_eslestir($satirlar[$bs] ?? [], $tur);
         if (!$es) { $bs = -1; } // başlık satırı yok: veriler ilk satırdan başlıyor
         $es = aktar_icerik_tahmin($satirlar, $bs, $es, $tur);
-        $adVar = $tur === 'cari' ? (in_array('ad_soyad', $es, true) || in_array('unvan', $es, true)) : in_array('ad', $es, true);
+        $adVar = match ($tur) {
+            // Müşteri adı ya da (araç listelerinde) plaka yeterli
+            'cari' => (bool)array_intersect(['ad_soyad', 'unvan', 'plaka', 'seri_no'], $es),
+            'servis' => in_array('giris', $es, true) && (bool)array_intersect(['ad_soyad', 'plaka'], $es),
+            default => in_array('ad', $es, true),
+        };
         // Puan: tanınan sütun sayısı + türe özgü sütunlar
-        $ozgu = $tur === 'cari' ? ['telefon', 'plaka', 'tc_vkn', 'borc', 'alacak', 'bakiye', 'eposta', 'adres'] : ['kod', 'stok', 'alis', 'satis', 'kdv', 'barkod', 'birim'];
+        $ozgu = match ($tur) {
+            'cari' => ['telefon', 'plaka', 'tc_vkn', 'borc', 'alacak', 'bakiye', 'eposta', 'adres', 'sasi', 'muayene', 'marka'],
+            'servis' => ['eski_no', 'giris', 'teslim', 'durum', 'teknisyen', 'danisman', 'toplam', 'yapilan'],
+            default => ['kod', 'stok', 'alis', 'satis', 'kdv', 'barkod', 'birim'],
+        };
         $puan = count($es) + 3 * count(array_intersect($es, $ozgu)) + ($adVar ? 5 : -50) + ($ipucu === $tur ? 2 : 0);
         $sonuc[$tur] = ['tur' => $tur, 'bs' => $bs, 'esles' => $es, 'ad_var' => $adVar, 'puan' => $puan];
     }
-    $sec = $sonuc['cari']['puan'] >= $sonuc['urun']['puan'] ? $sonuc['cari'] : $sonuc['urun'];
+    uasort($sonuc, fn($a, $b) => $b['puan'] <=> $a['puan']);
+    $sec = reset($sonuc);
     $metin = tr_lower($dosyaAdi . ' ' . implode(' ', array_map('strval', $satirlar[max(0, $sec['bs'])] ?? [])));
-    $sec['ops'] = $sec['tur'] === 'cari'
-        ? ['cari_tur' => str_contains($metin, 'tedarik') ? 'tedarikci' : 'musteri', 'isaret' => 'normal', 'bakiye_guncelle' => true]
-        : ['kdv' => 20, 'kdv_dahil' => str_contains($metin, 'kdv dahil') || str_contains($metin, 'kdv\'li') || str_contains($metin, 'kdvli')];
+    $sec['ops'] = match ($sec['tur']) {
+        'cari' => ['cari_tur' => str_contains($metin, 'tedarik') ? 'tedarikci' : 'musteri', 'isaret' => 'normal', 'bakiye_guncelle' => true],
+        'servis' => ['cari_tur' => 'musteri', 'isaret' => 'normal', 'bakiye_guncelle' => false],
+        default => ['kdv' => 20, 'kdv_dahil' => str_contains($metin, 'kdv dahil') || str_contains($metin, 'kdv\'li') || str_contains($metin, 'kdvli')],
+    };
     return $sec;
 }

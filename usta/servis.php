@@ -31,15 +31,15 @@ if ($t1) { $where[] = 'DATE(s.giris_tarihi) <= ?'; $params[] = $t1; }
 if ($etiket !== '') { $where[] = 's.etiket = ?'; $params[] = $etiket; }
 if (isset($durumlar[$durum])) { $where[] = 's.durum = ?'; $params[] = $durum; }
 if ($ara !== '') {
-    $where[] = '(s.baslik LIKE ? OR s.musteri_ad LIKE ? OR s.musteri_firma LIKE ? OR s.anahtar LIKE ? OR s.musteri_tel LIKE ? OR s.no = ?)';
-    array_push($params, "%$ara%", "%$ara%", "%$ara%", '%' . anahtar_norm($ara) . '%', '%' . (preg_replace('/\D/', '', $ara) ?: '#') . '%', (int)$ara);
+    $where[] = '(s.baslik LIKE ? OR s.musteri_ad LIKE ? OR s.musteri_firma LIKE ? OR s.anahtar LIKE ? OR s.musteri_tel LIKE ? OR s.no = ? OR s.eski_no = ? OR s.teknisyen LIKE ?)';
+    array_push($params, "%$ara%", "%$ara%", "%$ara%", '%' . anahtar_norm($ara) . '%', '%' . (preg_replace('/\D/', '', $ara) ?: '#') . '%', (int)$ara, $ara, "%$ara%");
 }
 $sql = servis_liste_sql(implode(' AND ', $where)) . ($borclu ? " WHERE durum <> 'iptal' AND toplam - odenen > 0.009" : '') . ' ORDER BY giris_tarihi DESC LIMIT 1000';
 $liste = rows($sql, $params);
 
 if (get('csv') === '1') {
-    csv_gonder('servis-gecmisi.csv', ['Kayıt no', 'Giriş', 'Teslim', 'Müşteri', $tanim['kayit'], 'Toplam', 'Ödenen', 'Kalan', 'Teknisyen', 'Etiket', 'Durum'],
-        array_map(fn($r) => [$r['no'], date('d.m.Y H:i', strtotime($r['giris_tarihi'])), $r['teslim_tarihi'] ? date('d.m.Y H:i', strtotime($r['teslim_tarihi'])) : '',
+    csv_gonder('servis-gecmisi.csv', ['Kayıt no', 'Eski kayıt no', 'Giriş', 'Teslim', 'Müşteri', $tanim['kayit'], 'Toplam', 'Ödenen', 'Kalan', 'Teknisyen', 'Etiket', 'Durum'],
+        array_map(fn($r) => [$r['no'], $r['eski_no'] ?? '', date('d.m.Y H:i', strtotime($r['giris_tarihi'])), $r['teslim_tarihi'] ? date('d.m.Y H:i', strtotime($r['teslim_tarihi'])) : '',
             $r['musteri_ad'], $r['baslik'], number_format((float)$r['toplam'], 2, ',', ''), number_format((float)$r['odenen'], 2, ',', ''),
             number_format((float)$r['toplam'] - (float)$r['odenen'], 2, ',', ''), $r['teknisyen'], $r['etiket'], $durumlar[$r['durum']][0]], $liste));
 }
@@ -67,7 +67,7 @@ panel_basla('usta', 'servis.php', 'Servis Geçmişi', count($liste) . ' kayıt �
   <?php if ($liste): ?><div class="scroll"><table class="tbl">
     <tr><th>Kayıt no</th><th>Giriş</th><th class="hide-m">Teslim</th><th>Müşteri</th><th><?= e($tanim['kayit']) ?></th><th>Toplam</th><th class="hide-m">Kalan</th><th class="hide-m">Teknisyen</th><th>Durum</th></tr>
     <?php foreach ($liste as $r): $k = (float)$r['toplam'] - (float)$r['odenen']; ?>
-      <tr onclick="location='servis-kayit.php?id=<?= $r['id'] ?>'" style="cursor:pointer"><td><b>#<?= (int)$r['no'] ?></b><?= $r['etiket'] ? '<small class="muted" style="display:block">🏷 ' . e($r['etiket']) . '</small>' : '' ?></td>
+      <tr onclick="location='servis-kayit.php?id=<?= $r['id'] ?>'" style="cursor:pointer"><td><b>#<?= (int)$r['no'] ?></b><?= !empty($r['eski_no']) ? '<small class="muted" style="display:block">Eski: ' . e($r['eski_no']) . '</small>' : '' ?><?= $r['etiket'] ? '<small class="muted" style="display:block">🏷 ' . e($r['etiket']) . '</small>' : '' ?></td>
         <td><small><?= date('d.m.Y', strtotime($r['giris_tarihi'])) ?></small></td><td class="hide-m"><small><?= $r['teslim_tarihi'] ? date('d.m.Y', strtotime($r['teslim_tarihi'])) : '—' ?></small></td>
         <td><?= e($r['musteri_ad']) ?></td><td><?= satir_rozet($r) ?></td><td><?= para($r['toplam']) ?></td>
         <td class="hide-m"><?= $k > 0.009 && $r['durum'] !== 'iptal' ? '<b class="down">' . para($k) . '</b>' : '<span class="up">✓</span>' ?></td>

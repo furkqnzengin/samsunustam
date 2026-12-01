@@ -212,6 +212,8 @@ CREATE TABLE IF NOT EXISTS servisler (
   imza_kabul_musteri MEDIUMTEXT NULL,
   imza_teslim_usta MEDIUMTEXT NULL,
   imza_teslim_musteri MEDIUMTEXT NULL,
+  eski_no VARCHAR(30) NULL,
+  aktarim_id INT UNSIGNED NULL,
   olusturma DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   guncelleme DATETIME NULL,
   UNIQUE KEY (rapor_token),
@@ -242,6 +244,7 @@ CREATE TABLE IF NOT EXISTS servis_odemeleri (
   tarih DATE NOT NULL,
   aciklama VARCHAR(200) NULL,
   hesap_id INT UNSIGNED NULL,
+  aktarim_id INT UNSIGNED NULL,
   FOREIGN KEY (servis_id) REFERENCES servisler(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
@@ -509,7 +512,7 @@ CREATE TABLE IF NOT EXISTS randevular (
 CREATE TABLE IF NOT EXISTS aktarimlar (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   usta_id INT UNSIGNED NOT NULL,
-  tur ENUM('cari','urun') NOT NULL,
+  tur ENUM('cari','urun','servis') NOT NULL,
   dosya VARCHAR(150) NOT NULL,
   satir INT UNSIGNED NOT NULL DEFAULT 0,
   ozet TEXT NULL,
