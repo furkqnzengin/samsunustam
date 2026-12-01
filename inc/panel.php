@@ -7,11 +7,14 @@ function panel_basla(string $rol, string $aktif, string $baslik, string $alt = '
 {
     $k = kullanici();
     if ($rol === 'usta') {
-        $usta = row('SELECT * FROM ustalar WHERE kullanici_id = ?', [$k['id']]);
+        $usta = aktif_usta();
+        $pers = aktif_personel();
         if (!function_exists('sektorler')) require_once __DIR__ . '/servis.php';
         $stanim = sektorler()[usta_sektor($usta)];
         $yeni = (int)val("SELECT COUNT(*) FROM talepler WHERE usta_id = ? AND durum = 'yeni'", [$usta['id']]);
-        $basvuru = 0; $dsay = [];
+        $basvuru = 0; $dsay = []; $bugunRandevu = $kritik = 0;
+        try { $bugunRandevu = (int)val("SELECT COUNT(*) FROM randevular WHERE usta_id = ? AND DATE(tarih) = CURDATE() AND durum = 'bekliyor'", [$usta['id']]); } catch (Throwable) {}
+        try { $kritik = (int)val('SELECT COUNT(*) FROM urunler u WHERE u.usta_id = ? AND u.aktif = 1 AND u.stok_takip = 1 AND u.tur = \'urun\' AND u.kritik_stok IS NOT NULL AND ' . stok_sql() . ' <= u.kritik_stok', [$usta['id']]); } catch (Throwable) {}
         try { foreach (rows("SELECT durum, COUNT(*) n FROM servisler WHERE usta_id = ? AND (durum NOT IN ('teslim','iptal') OR DATE(teslim_tarihi) = CURDATE()) GROUP BY durum", [$usta['id']]) as $r) $dsay[$r['durum']] = (int)$r['n']; } catch (Throwable) {}
         try { $basvuru = (int)val("SELECT COUNT(*) FROM ilan_basvurulari b JOIN ilanlar l ON l.id = b.ilan_id WHERE l.usta_id = ? AND b.durum = 'yeni'", [$usta['id']]); } catch (Throwable) {}
         $servisAlt = [];
@@ -21,14 +24,25 @@ function panel_basla(string $rol, string $aktif, string $baslik, string $alt = '
                 ['kabul-kart.php?yeni=1', '➕', 'Servis Kabul', 0, '', 'kabul'],
                 ['serviste.php', '🔧', 'Serviste Bugün', array_sum($dsay) - ($dsay['teslim'] ?? 0)],
             ], $servisAlt, [
+                ['randevular.php', '📅', 'Randevular', $bugunRandevu],
                 ['servis.php', '🕘', 'Servis Geçmişi', 0],
             ])],
             ['Kartlar', [
                 ['musteriler.php', '👥', 'Müşteri Kartları', 0],
                 ['kartlar.php', $stanim['ikon'], $stanim['kartlar'] ?? 'Kartlar', 0],
             ]],
+            ['Alış - Satış', [
+                ['urunler.php', '🏷️', 'Ürün & Hizmetler', $kritik],
+                ['belgeler.php?tur=satis', '🧾', 'Satışlar', 0],
+                ['belgeler.php?tur=alis', '📦', 'Alışlar', 0],
+                ['belgeler.php?tur=teklif', '📝', 'Teklifler', 0],
+            ]],
             ['Muhasebe', [
+                ['tahsilat.php', '💸', 'Tahsilat & Ödemeler', 0],
+                ['hesaplar.php', '🏦', 'Kasa & Bankalar', 0],
+                ['masraflar.php', '🧮', 'Masraflar', 0],
                 ['kasa.php', '💰', 'Gelir - Gider', 0],
+                ['raporlar.php', '📊', 'Raporlar', 0],
             ]],
             ['Samsun Ustam', [
                 ['index.php', '🏠', 'Panelim', 0],
@@ -40,14 +54,25 @@ function panel_basla(string $rol, string $aktif, string $baslik, string $alt = '
             ]],
             ['Ayarlar', [
                 ['firma.php', '🏢', 'Firma Ayarları', 0],
-                ['personel.php', '🧑‍🔧', 'Personel', 0],
+                ['personel.php', '🧑‍🔧', 'Personel & Kullanıcılar', 0],
+                ['aktar.php', '📥', 'Eski Verileri Yükle', 0],
                 ['ayarlar.php', '⚙️', 'Hesap Ayarları', 0],
             ]],
         ];
+        // Personel yalnızca yetkili olduğu sayfaları görür
+        if ($pers) {
+            foreach ($menu as $i => [$g, $items]) {
+                $menu[$i][1] = array_values(array_filter($items, fn($it) => sayfa_izinli($it[0])));
+                if (!$menu[$i][1]) unset($menu[$i]);
+            }
+            $menu = array_values($menu);
+        }
         $alt_link = ['../usta.php?u=' . $usta['slug'], '↗ Profilimi Görüntüle'];
-        $tab = [['index.php', '🏠', 'Panel'], ['serviste.php', '🔧', 'Serviste'], ['kabul-kart.php?yeni=1', '➕', 'Kabul', 'kabul'], ['kasa.php', '💰', 'Kasa']];
-        $avatar = $usta['foto'] ? '<img class="av" src="' . e(upload_url($usta['foto'])) . '" alt="">' : '<div class="av">' . e(initials($usta['ad_soyad'])) . '</div>';
-        $isim = $usta['ad_soyad'];
+        $tab = [['index.php', '🏠', 'Panel'], ['serviste.php', '🔧', 'Serviste'], ['kabul-kart.php?yeni=1', '➕', 'Kabul', 'kabul'], ['tahsilat.php', '💸', 'Tahsilat']];
+        if ($pers) $tab = array_values(array_filter($tab, fn($t) => $t[0] !== 'index.php' && sayfa_izinli($t[0])));
+        $avatar = $usta['foto'] && !$pers ? '<img class="av" src="' . e(upload_url($usta['foto'])) . '" alt="">' : '<div class="av">' . e(initials($pers['ad'] ?? $usta['ad_soyad'])) . '</div>';
+        $isim = $pers ? $pers['ad'] . ' · ' . ($usta['firma_unvan'] ?: $usta['ad_soyad']) : $usta['ad_soyad'];
+        if ($pers) $alt_link = [url(), '↗ Samsun Ustam'];
     } else {
         $bek = (int)val("SELECT COUNT(*) FROM ustalar WHERE durum = 'beklemede'");
         $yor = (int)val("SELECT COUNT(*) FROM yorumlar WHERE durum = 'beklemede'");

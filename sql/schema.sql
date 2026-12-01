@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS kullanicilar (
   eposta VARCHAR(190) NOT NULL UNIQUE,
   telefon VARCHAR(20) NULL,
   sifre VARCHAR(255) NOT NULL,
-  rol ENUM('admin','usta') NOT NULL DEFAULT 'usta',
+  rol ENUM('admin','usta','personel') NOT NULL DEFAULT 'usta',
   son_giris DATETIME NULL,
   olusturma DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
@@ -230,6 +230,7 @@ CREATE TABLE IF NOT EXISTS servis_kalemleri (
   birim VARCHAR(20) NOT NULL DEFAULT 'Adet',
   kdv TINYINT UNSIGNED NULL,
   sira SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  urun_id INT UNSIGNED NULL,
   FOREIGN KEY (servis_id) REFERENCES servisler(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
@@ -240,6 +241,7 @@ CREATE TABLE IF NOT EXISTS servis_odemeleri (
   yontem ENUM('nakit','kart','havale','diger') NOT NULL DEFAULT 'nakit',
   tarih DATE NOT NULL,
   aciklama VARCHAR(200) NULL,
+  hesap_id INT UNSIGNED NULL,
   FOREIGN KEY (servis_id) REFERENCES servisler(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
@@ -261,8 +263,13 @@ CREATE TABLE IF NOT EXISTS kasa (
   tutar DECIMAL(12,2) NOT NULL,
   tarih DATE NOT NULL,
   aciklama VARCHAR(200) NULL,
+  hesap_id INT UNSIGNED NULL,
+  musteri_id INT UNSIGNED NULL,
+  belge_id INT UNSIGNED NULL,
+  yontem VARCHAR(10) NULL,
   olusturma DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX (usta_id, tarih),
+  INDEX (musteri_id),
   FOREIGN KEY (usta_id) REFERENCES ustalar(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
@@ -350,6 +357,9 @@ CREATE TABLE IF NOT EXISTS musteriler (
   sehir VARCHAR(40) NULL,
   etiket VARCHAR(60) NULL,
   aciklama TEXT NULL,
+  cari_tur ENUM('musteri','tedarikci') NOT NULL DEFAULT 'musteri',
+  acilis_bakiye DECIMAL(12,2) NOT NULL DEFAULT 0,
+  aktarim_id INT UNSIGNED NULL,
   olusturma DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   INDEX (usta_id, telefon),
   FOREIGN KEY (usta_id) REFERENCES ustalar(id) ON DELETE CASCADE
@@ -365,6 +375,7 @@ CREATE TABLE IF NOT EXISTS kartlar (
   ozel TEXT NULL,
   belge VARCHAR(255) NULL,
   notlar TEXT NULL,
+  aktarim_id INT UNSIGNED NULL,
   olusturma DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   guncelleme DATETIME NULL,
   INDEX (usta_id, anahtar),
@@ -379,5 +390,131 @@ CREATE TABLE IF NOT EXISTS personel (
   gorev ENUM('danisman','teknisyen','diger') NOT NULL DEFAULT 'teknisyen',
   telefon VARCHAR(20) NULL,
   aktif TINYINT(1) NOT NULL DEFAULT 1,
+  kullanici_id INT UNSIGNED NULL,
+  yetkiler VARCHAR(255) NULL,
+  FOREIGN KEY (usta_id) REFERENCES ustalar(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+
+-- ===== İşletme: kasa-banka, ürün/stok, alış-satış-teklif, randevu, veri aktarımı =====
+CREATE TABLE IF NOT EXISTS hesaplar (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  usta_id INT UNSIGNED NOT NULL,
+  ad VARCHAR(80) NOT NULL,
+  tur ENUM('kasa','banka','pos') NOT NULL DEFAULT 'kasa',
+  iban VARCHAR(40) NULL,
+  acilis DECIMAL(12,2) NOT NULL DEFAULT 0,
+  aktif TINYINT(1) NOT NULL DEFAULT 1,
+  FOREIGN KEY (usta_id) REFERENCES ustalar(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+
+CREATE TABLE IF NOT EXISTS urunler (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  usta_id INT UNSIGNED NOT NULL,
+  tur ENUM('urun','hizmet') NOT NULL DEFAULT 'urun',
+  kod VARCHAR(40) NULL,
+  barkod VARCHAR(40) NULL,
+  ad VARCHAR(150) NOT NULL,
+  kategori VARCHAR(60) NULL,
+  birim VARCHAR(20) NOT NULL DEFAULT 'Adet',
+  alis_fiyat DECIMAL(12,2) NOT NULL DEFAULT 0,
+  satis_fiyat DECIMAL(12,2) NOT NULL DEFAULT 0,
+  kdv TINYINT UNSIGNED NOT NULL DEFAULT 20,
+  stok_takip TINYINT(1) NOT NULL DEFAULT 1,
+  kritik_stok DECIMAL(12,2) NULL,
+  raf VARCHAR(40) NULL,
+  aciklama VARCHAR(255) NULL,
+  aktif TINYINT(1) NOT NULL DEFAULT 1,
+  aktarim_id INT UNSIGNED NULL,
+  olusturma DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (usta_id, ad),
+  FOREIGN KEY (usta_id) REFERENCES ustalar(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+
+CREATE TABLE IF NOT EXISTS belgeler (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  usta_id INT UNSIGNED NOT NULL,
+  tur ENUM('satis','alis','teklif') NOT NULL,
+  no INT UNSIGNED NOT NULL,
+  musteri_id INT UNSIGNED NULL,
+  musteri_ad VARCHAR(150) NULL,
+  tarih DATE NOT NULL,
+  vade DATE NULL,
+  belge_no VARCHAR(40) NULL,
+  durum ENUM('bekliyor','onaylandi','reddedildi','donustu') NULL,
+  iskonto DECIMAL(12,2) NOT NULL DEFAULT 0,
+  aciklama TEXT NULL,
+  kaynak_id INT UNSIGNED NULL,
+  servis_id INT UNSIGNED NULL,
+  token CHAR(24) NULL,
+  olusturma DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (usta_id, tur, tarih),
+  INDEX (musteri_id),
+  FOREIGN KEY (usta_id) REFERENCES ustalar(id) ON DELETE CASCADE,
+  FOREIGN KEY (musteri_id) REFERENCES musteriler(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+
+CREATE TABLE IF NOT EXISTS belge_kalemleri (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  belge_id INT UNSIGNED NOT NULL,
+  urun_id INT UNSIGNED NULL,
+  tur VARCHAR(10) NOT NULL DEFAULT 'parca',
+  aciklama VARCHAR(200) NOT NULL,
+  birim VARCHAR(20) NOT NULL DEFAULT 'Adet',
+  adet DECIMAL(10,2) NOT NULL DEFAULT 1,
+  birim_fiyat DECIMAL(12,2) NOT NULL DEFAULT 0,
+  kdv TINYINT UNSIGNED NULL,
+  sira SMALLINT NOT NULL DEFAULT 0,
+  FOREIGN KEY (belge_id) REFERENCES belgeler(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+
+CREATE TABLE IF NOT EXISTS stok_hareketleri (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  usta_id INT UNSIGNED NOT NULL,
+  urun_id INT UNSIGNED NOT NULL,
+  miktar DECIMAL(12,2) NOT NULL,
+  kaynak ENUM('acilis','sayim','alis','satis','servis') NOT NULL,
+  belge_id INT UNSIGNED NULL,
+  servis_id INT UNSIGNED NULL,
+  tarih DATE NOT NULL,
+  aciklama VARCHAR(200) NULL,
+  aktarim_id INT UNSIGNED NULL,
+  INDEX (urun_id),
+  INDEX (servis_id),
+  INDEX (belge_id),
+  FOREIGN KEY (usta_id) REFERENCES ustalar(id) ON DELETE CASCADE,
+  FOREIGN KEY (urun_id) REFERENCES urunler(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+
+CREATE TABLE IF NOT EXISTS randevular (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  usta_id INT UNSIGNED NOT NULL,
+  musteri_id INT UNSIGNED NULL,
+  kart_id INT UNSIGNED NULL,
+  ad VARCHAR(100) NOT NULL,
+  telefon VARCHAR(20) NULL,
+  konu VARCHAR(200) NULL,
+  plaka VARCHAR(40) NULL,
+  tarih DATETIME NOT NULL,
+  sure_dk SMALLINT UNSIGNED NOT NULL DEFAULT 60,
+  personel VARCHAR(100) NULL,
+  durum ENUM('bekliyor','geldi','gelmedi','iptal') NOT NULL DEFAULT 'bekliyor',
+  notlar VARCHAR(500) NULL,
+  servis_id INT UNSIGNED NULL,
+  olusturma DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX (usta_id, tarih),
+  FOREIGN KEY (usta_id) REFERENCES ustalar(id) ON DELETE CASCADE,
+  FOREIGN KEY (musteri_id) REFERENCES musteriler(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+
+CREATE TABLE IF NOT EXISTS aktarimlar (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  usta_id INT UNSIGNED NOT NULL,
+  tur ENUM('cari','urun') NOT NULL,
+  dosya VARCHAR(150) NOT NULL,
+  satir INT UNSIGNED NOT NULL DEFAULT 0,
+  ozet TEXT NULL,
+  onceki MEDIUMTEXT NULL,
+  geri_alindi TINYINT(1) NOT NULL DEFAULT 0,
+  olusturma DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (usta_id) REFERENCES ustalar(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;

@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 // Veritabanı sürümü. Kod güncellendiğinde gereken tablo/veri değişiklikleri
 // ilk istekte otomatik uygulanır; kurulumu tekrarlamak gerekmez.
-const DB_SURUM = 6;
+const DB_SURUM = 7;
 
 /** schema.sql'deki tüm CREATE TABLE IF NOT EXISTS ifadelerini çalıştırır (eksik tabloları oluşturur). */
 function sema_uygula(): void
@@ -111,6 +111,19 @@ function db_guncelle(): void
         kolon_ekle('servis_kalemleri', 'birim', "VARCHAR(20) NOT NULL DEFAULT 'Adet'");
         kolon_ekle('servis_kalemleri', 'kdv', 'TINYINT UNSIGNED NULL');
         servisleri_kartlara_tasi();
+    }
+    if ($s < 7) {
+        // Sürüm 7: cari bakiye, kasa-banka, ürün/stok, alış-satış-teklif, randevu, personel girişi, veri aktarımı
+        sema_uygula();
+        try { db()->exec("ALTER TABLE kullanicilar MODIFY rol ENUM('admin','usta','personel') NOT NULL DEFAULT 'usta'"); } catch (Throwable) {}
+        foreach (['cari_tur' => "ENUM('musteri','tedarikci') NOT NULL DEFAULT 'musteri'", 'acilis_bakiye' => 'DECIMAL(12,2) NOT NULL DEFAULT 0',
+                  'aktarim_id' => 'INT UNSIGNED NULL'] as $k => $t) kolon_ekle('musteriler', $k, $t);
+        kolon_ekle('kartlar', 'aktarim_id', 'INT UNSIGNED NULL');
+        kolon_ekle('personel', 'kullanici_id', 'INT UNSIGNED NULL');
+        kolon_ekle('personel', 'yetkiler', 'VARCHAR(255) NULL');
+        foreach (['hesap_id' => 'INT UNSIGNED NULL', 'musteri_id' => 'INT UNSIGNED NULL', 'belge_id' => 'INT UNSIGNED NULL', 'yontem' => 'VARCHAR(10) NULL'] as $k => $t) kolon_ekle('kasa', $k, $t);
+        kolon_ekle('servis_odemeleri', 'hesap_id', 'INT UNSIGNED NULL');
+        kolon_ekle('servis_kalemleri', 'urun_id', 'INT UNSIGNED NULL');
     }
     ayar_kaydet('db_surum', (string)DB_SURUM);
 }

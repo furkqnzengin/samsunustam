@@ -37,7 +37,7 @@ site_basla('Giriş yap');
 <section class="authsec"><div class="wrap">
   <div class="auth-card narrow">
     <h2>Giriş yap</h2>
-    <p class="muted">Usta ve yönetici girişi</p>
+    <p class="muted">Usta, personel ve yönetici girişi</p>
     <?php if ($hata): ?><div class="flash flash-err"><?= e($hata) ?></div><?php endif; ?>
     <form method="post" class="fform">
       <?= csrf_field() ?>

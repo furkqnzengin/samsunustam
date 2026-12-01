@@ -31,7 +31,7 @@ if (!$s && get('ara') !== '' && $anahtarAlan) {
         flash('Kayıtlı ' . tr_lower($tanim['kayit']) . ' bulundu' . ($n ? " ($n servis kaydı var)" : '') . '. Bilgileri kontrol edip devam edin.');
         redirect('usta/kabul-kart.php');
     }
-    unset($_SESSION['kabul']);
+    $_SESSION['kabul'] = ['kart_id' => null, 'musteri_id' => $taslak['musteri_id'] ?? null]; // randevudan gelen müşteri seçili kalsın
     $kart = null;
     $on[$anahtarAlan[0]] = tr_upper(get('ara'));
     flash('Bu ' . tr_lower($anahtarAlan[1]) . ' ile kayıt yok; yeni ' . tr_lower($tanim['kayit']) . ' kartı açılacak.', 'info');

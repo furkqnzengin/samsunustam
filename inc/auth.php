@@ -104,20 +104,93 @@ function giris_gerekli(string $rol): array
         flash('Devam etmek için giriş yapın.', 'info');
         redirect('giris.php');
     }
-    if ($u['rol'] !== $rol) {
+    if ($u['rol'] !== $rol && !($rol === 'usta' && $u['rol'] === 'personel')) {
         redirect($u['rol'] === 'admin' ? 'yonetim/' : 'usta/');
     }
     return $u;
 }
 
-/** Giriş yapmış ustanın usta kaydı. */
+/* ---------- Personel kullanıcıları ve yetkiler ----------
+ * Usta (işletme sahibi) her sayfayı görür. Personel yalnızca yetki verilen modüllerin sayfalarını açabilir;
+ * Samsun Ustam profili, firma ayarları, personel ve veri aktarımı sadece işletme sahibine açıktır. */
+const YETKILER = [
+    'servis' => ['Servis', 'Servis kabul, serviste bugün, randevular, servis geçmişi'],
+    'musteri' => ['Müşteri & araç kartları', 'Müşteri ve araç/cihaz kartlarını görme ve düzenleme'],
+    'stok' => ['Alış - satış & stok', 'Ürünler, stok, satışlar, alışlar, teklifler'],
+    'muhasebe' => ['Muhasebe', 'Tahsilat-ödeme, kasa-banka, masraflar, gelir-gider, raporlar'],
+];
+const SAYFA_YETKI = [
+    'kabul-kart' => ['servis'], 'kabul-musteri' => ['servis'], 'kabul-talep' => ['servis'], 'kabul-form' => ['servis'], 'kabul-teslim' => ['servis'],
+    'servis-kayit' => ['servis'], 'servis-rapor' => ['servis'], 'serviste' => ['servis'], 'tv' => ['servis'], 'servis' => ['servis'], 'randevular' => ['servis'],
+    'musteriler' => ['musteri'], 'musteri' => ['musteri'], 'kartlar' => ['musteri'], 'kart' => ['musteri'], 'kart-belge' => ['musteri', 'servis'],
+    'musteri-ara' => ['servis', 'musteri', 'stok', 'muhasebe'],
+    'urunler' => ['stok'], 'urun' => ['stok'], 'belgeler' => ['stok'], 'belge' => ['stok'],
+    'tahsilat' => ['muhasebe'], 'hesaplar' => ['muhasebe'], 'masraflar' => ['muhasebe'], 'kasa' => ['muhasebe'], 'raporlar' => ['muhasebe'],
+];
+
+/** Giriş yapan personel (usta ise null). */
+function aktif_personel(): ?array
+{
+    return $GLOBALS['__personel'] ?? null;
+}
+
+function yetki_var(string $modul): bool
+{
+    $p = aktif_personel();
+    return !$p || in_array($modul, $p['yetki_listesi'], true);
+}
+
+/** usta/ altındaki bir sayfanın (dosya adı, .php'siz) bu kullanıcıya açık olup olmadığı. */
+function sayfa_izinli(string $sayfa): bool
+{
+    if (!aktif_personel()) return true;
+    $sayfa = basename(strtok($sayfa, '?'), '.php');
+    if (!isset(SAYFA_YETKI[$sayfa])) return false;
+    foreach (SAYFA_YETKI[$sayfa] as $m) if (yetki_var($m)) return true;
+    return false;
+}
+
+/** Personelin açabildiği ilk sayfa (panel ana sayfası yerine). */
+function personel_ilk_sayfa(): string
+{
+    foreach (['servis' => 'serviste.php', 'musteri' => 'musteriler.php', 'stok' => 'belgeler.php?tur=satis', 'muhasebe' => 'tahsilat.php'] as $m => $s) if (yetki_var($m)) return $s;
+    return '';
+}
+
+/** Giriş yapmış ustanın (ya da personelin bağlı olduğu ustanın) kaydı; sayfa yetkisini de denetler. */
 function aktif_usta(): array
 {
+    static $u = null;
+    if ($u) return $u;
     $k = giris_gerekli('usta');
-    $u = row('SELECT u.*, p.ad AS paket_ad, p.one_cikar FROM ustalar u LEFT JOIN paketler p ON p.id = u.paket_id WHERE u.kullanici_id = ?', [$k['id']]);
+    if ($k['rol'] === 'personel') {
+        $p = row('SELECT * FROM personel WHERE kullanici_id = ? AND aktif = 1', [$k['id']]);
+        if (!$p) {
+            cikis_yap();
+            flash('Hesabınız pasif. İşletme sahibiyle görüşün.', 'err');
+            redirect('giris.php');
+        }
+        $p['yetki_listesi'] = array_values(array_intersect(explode(',', (string)$p['yetkiler']), array_keys(YETKILER)));
+        $GLOBALS['__personel'] = $p;
+        $kosul = ['u.id = ?', $p['usta_id']];
+    } else {
+        $kosul = ['u.kullanici_id = ?', $k['id']];
+    }
+    $u = row('SELECT u.*, p.ad AS paket_ad, p.one_cikar FROM ustalar u LEFT JOIN paketler p ON p.id = u.paket_id WHERE ' . $kosul[0], [$kosul[1]]);
     if (!$u) {
         cikis_yap();
         redirect('giris.php');
     }
+    $GLOBALS['__usta_id'] = (int)$u['id'];
+    $sayfa = basename($_SERVER['SCRIPT_NAME'] ?? '', '.php');
+    if (aktif_personel() && !sayfa_izinli($sayfa)) {
+        $ilk = personel_ilk_sayfa();
+        if ($sayfa === 'index' && $ilk) redirect('usta/' . $ilk);
+        if ($sayfa === 'musteri-ara') { header('Content-Type: application/json'); echo '[]'; exit; }
+        flash('Bu sayfa için yetkiniz yok.', 'err');
+        redirect($ilk ? 'usta/' . $ilk : 'cikis.php?csrf=' . csrf_token());
+    }
     return $u;
 }
+
+

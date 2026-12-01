@@ -12,7 +12,7 @@ $bit = date('Y-m-t', strtotime($bas));
 if (is_post()) {
     csrf_check();
     if (post('islem') === 'sil') {
-        q('DELETE FROM kasa WHERE id = ? AND usta_id = ?', [(int)post('id'), $uid]);
+        q('DELETE FROM kasa WHERE id = ? AND usta_id = ? AND belge_id IS NULL', [(int)post('id'), $uid]);
         flash('Kayıt silindi.', 'info');
     } else {
         $tur = post('tur') === 'gelir' ? 'gelir' : 'gider';
@@ -21,7 +21,7 @@ if (is_post()) {
         $kat = mb_substr(post('kategori'), 0, 60) ?: 'Diğer';
         if ($tutar <= 0) flash('Tutarı yaz.', 'err');
         else {
-            q('INSERT INTO kasa (usta_id, tur, kategori, tutar, tarih, aciklama) VALUES (?,?,?,?,?,?)', [$uid, $tur, $kat, $tutar, $tarih, mb_substr(post('aciklama'), 0, 200) ?: null]);
+            q('INSERT INTO kasa (usta_id, tur, kategori, tutar, tarih, aciklama, hesap_id) VALUES (?,?,?,?,?,?,?)', [$uid, $tur, $kat, $tutar, $tarih, mb_substr(post('aciklama'), 0, 200) ?: null, hesap_dogrula($uid, (int)post('hesap_id'))]);
             flash(($tur === 'gelir' ? 'Gelir' : 'Gider') . ' eklendi: ' . para($tutar));
             $ay = substr($tarih, 0, 7);
         }
@@ -34,7 +34,7 @@ $hareket = rows("SELECT 'tahsilat' AS kaynak, o.id, 'gelir' AS tur, CONCAT('Serv
         CONCAT(s.baslik, ' · ', s.musteri_ad) AS aciklama, s.id AS servis_id, o.yontem
       FROM servis_odemeleri o JOIN servisler s ON s.id = o.servis_id WHERE s.usta_id = ? AND o.tarih BETWEEN ? AND ?
     UNION ALL
-    SELECT 'kasa', k.id, k.tur, k.kategori, k.tutar, k.tarih, k.aciklama, NULL, NULL FROM kasa k WHERE k.usta_id = ? AND k.tarih BETWEEN ? AND ?
+    SELECT 'kasa', k.id, k.tur, k.kategori, k.tutar, k.tarih, k.aciklama, NULL, k.yontem FROM kasa k WHERE k.usta_id = ? AND k.kategori <> 'Virman' AND k.tarih BETWEEN ? AND ?
     ORDER BY tarih DESC, id DESC", [$uid, $bas, $bit, $uid, $bas, $bit]);
 
 if (get('csv') === '1') {
@@ -65,7 +65,7 @@ $aylar = [];
 for ($i = 5; $i >= 0; $i--) $aylar[date('Y-m', strtotime("$bas -$i month"))] = ['g' => 0.0, 'c' => 0.0];
 $ilk = array_key_first($aylar) . '-01';
 foreach (rows("SELECT DATE_FORMAT(o.tarih, '%Y-%m') ay, SUM(o.tutar) n FROM servis_odemeleri o JOIN servisler s ON s.id = o.servis_id WHERE s.usta_id = ? AND o.tarih BETWEEN ? AND ? GROUP BY DATE_FORMAT(o.tarih, '%Y-%m')", [$uid, $ilk, $bit]) as $r) if (isset($aylar[$r['ay']])) $aylar[$r['ay']]['g'] += (float)$r['n'];
-foreach (rows("SELECT DATE_FORMAT(tarih, '%Y-%m') ay, tur, SUM(tutar) n FROM kasa WHERE usta_id = ? AND tarih BETWEEN ? AND ? GROUP BY DATE_FORMAT(tarih, '%Y-%m'), tur", [$uid, $ilk, $bit]) as $r) if (isset($aylar[$r['ay']])) $aylar[$r['ay']][$r['tur'] === 'gelir' ? 'g' : 'c'] += (float)$r['n'];
+foreach (rows("SELECT DATE_FORMAT(tarih, '%Y-%m') ay, tur, SUM(tutar) n FROM kasa WHERE usta_id = ? AND kategori <> 'Virman' AND tarih BETWEEN ? AND ? GROUP BY DATE_FORMAT(tarih, '%Y-%m'), tur", [$uid, $ilk, $bit]) as $r) if (isset($aylar[$r['ay']])) $aylar[$r['ay']][$r['tur'] === 'gelir' ? 'g' : 'c'] += (float)$r['n'];
 $max = max(1, ...array_values(array_map(fn($a) => max($a['g'], $a['c']), $aylar)));
 
 $tutar = servis_tutar_sql();
@@ -78,7 +78,7 @@ $ayAd = fn(string $ym) => $ayAdlari[(int)substr($ym, 5, 2) - 1] . ' ' . substr($
 $onceki = date('Y-m', strtotime("$bas -1 month"));
 $sonraki = date('Y-m', strtotime("$bas +1 month"));
 
-panel_basla('usta', 'kasa.php', 'Gelir - Gider', 'Servis tahsilatların otomatik gelir olarak yazılır. Giderlerini ve diğer gelirlerini buradan ekle.');
+panel_basla('usta', 'kasa.php', 'Gelir - Gider', 'Servis, satış ve cari tahsilatların gelir; masraflar ve ödemeler gider olarak otomatik yazılır.');
 ?>
 <div class="filterbar monthbar">
   <a href="?ay=<?= $onceki ?>">← <?= e($ayAd($onceki)) ?></a>
@@ -111,6 +111,7 @@ panel_basla('usta', 'kasa.php', 'Gelir - Gider', 'Servis tahsilatların otomatik
       <label>Kategori<input class="inp" name="kategori" list="katlar" required placeholder="Seç ya da yaz" autocomplete="off"></label>
       <datalist id="katlar"><?php foreach (array_unique([...GIDER_KATEGORILERI, ...GELIR_KATEGORILERI]) as $k): ?><option value="<?= e($k) ?>"><?php endforeach; ?></datalist>
       <label>Tutar (₺)<input class="inp num" name="tutar" inputmode="decimal" required placeholder="0,00"></label>
+      <label>Kasa / banka<?= hesap_sec('hesap_id', hesap_listesi($uid)) ?></label>
       <label>Tarih<input class="inp" type="date" name="tarih" value="<?= $ay === date('Y-m') ? date('Y-m-d') : $bas ?>"></label>
       <label>Açıklama<input class="inp" name="aciklama" maxlength="200" placeholder="Örn: Yağ filtresi alımı (10 adet)"></label>
     </div>

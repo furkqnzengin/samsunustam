@@ -474,3 +474,41 @@ svg.hasar text{font:600 11px Inter,sans-serif;fill:#6E5A90}
 .msheet .alt{padding-left:30px}.msheet .alt2{padding-left:40px;font-size:13px}
 .side .alt2,.msheet .alt2{padding-top:6px;padding-bottom:6px}
 .plaka{white-space:nowrap}
+/* ===== İşletme modülü ===== */
+.krow .kad{display:flex;flex-direction:column;min-width:0}
+.krow .kad .inp{width:100%}
+.kstok{font-size:11px;color:var(--g600);font-weight:600;padding:2px 4px 0;min-height:0}
+.kstok:empty{display:none}
+.kstok.yok{color:var(--red,#E5484D)}
+.stat small{display:block}
+.gunbaslik{font-family:var(--head);font-size:16px;margin:18px 0 8px;display:flex;gap:10px;align-items:baseline}
+.gunbaslik:first-child{margin-top:0}
+.li.randevu{align-items:center}
+.li.randevu.soluk{opacity:.6}
+.li.randevu .saat{font-family:var(--head);font-weight:800;font-size:18px;color:var(--g700,#4609A8);min-width:62px;text-align:center;background:var(--g50);border-radius:12px;padding:8px 6px;line-height:1.1}
+.li.randevu .saat small{display:block;font-size:11px;font-weight:600;color:var(--muted)}
+.li .acts{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+details.menu3{position:relative}
+details.menu3 summary{list-style:none;cursor:pointer}
+details.menu3 summary::-webkit-details-marker{display:none}
+details.menu3>div{position:absolute;right:0;top:110%;z-index:30;background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);min-width:170px;padding:6px;display:flex;flex-direction:column}
+details.menu3>div a,details.menu3>div button{display:block;text-align:left;width:100%;background:none;border:0;padding:9px 12px;border-radius:8px;font:inherit;font-size:14px;cursor:pointer;color:inherit}
+details.menu3>div a:hover,details.menu3>div button:hover{background:var(--g50)}
+.carisec .oneri-liste a small{display:block;color:var(--muted);font-size:12px}
+.td-r,.tbl .r{text-align:right}
+.yetkiler{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.yetkiler label{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:10px 12px;cursor:pointer}
+.yetkiler label small{display:block;color:var(--muted);font-weight:400}
+.eslestir{width:100%;border-collapse:separate;border-spacing:0 6px}
+.eslestir td{padding:6px 8px;vertical-align:middle}
+.eslestir td:first-child{font-weight:700;white-space:nowrap}
+.eslestir .ornek{color:var(--muted);font-size:13px;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.onizleme{font-size:13px}
+.onizleme td,.onizleme th{white-space:nowrap;max-width:200px;overflow:hidden;text-overflow:ellipsis}
+.adimno{display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap}
+.adimno span{padding:6px 14px;border-radius:999px;background:var(--g50);color:var(--muted);font-weight:600;font-size:13px}
+.adimno span.on{background:var(--g600);color:#fff}
+.yukle-kutu{border:2px dashed var(--g300,#DCC5FF);border-radius:18px;padding:28px;text-align:center;background:var(--g50)}
+@media (max-width:800px){.krow .kad{grid-column:1/-1;order:-1}.li.randevu{flex-wrap:wrap}.li.randevu .acts{width:100%;justify-content:flex-end}}
+@media (max-width:800px){.chart2{gap:4px!important}.chart2 .col{min-width:0;flex:1 1 0}.chart2 .bars2 i{width:40%!important;min-width:0}.chart2 span{font-size:10px}}
+.stats .stat b{font-size:clamp(18px,1.9vw,26px);line-height:1.15}

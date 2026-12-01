@@ -44,6 +44,7 @@ if (is_post()) {
                 dosya_sil($u['foto']);
                 dosya_sil($u['belge_dosya']);
                 @rmdir(ROOT . '/uploads/ustalar/' . $id);
+                try { q("DELETE k FROM kullanicilar k JOIN personel p ON p.kullanici_id = k.id WHERE p.usta_id = ? AND k.rol = 'personel'", [$id]); } catch (Throwable) {}
                 q('DELETE FROM kullanicilar WHERE id = ?', [$u['kullanici_id']]);
                 flash($u['ad_soyad'] . ' ve tüm bilgileri silindi.', 'info');
                 redirect('yonetim/ustalar.php');

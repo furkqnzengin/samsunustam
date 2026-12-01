@@ -14,13 +14,13 @@ $s = row('SELECT * FROM servisler WHERE id = ? AND usta_id = ?', [$id, $uid]);
 if (!$s) { flash('Kayıt bulunamadı.', 'err'); redirect('usta/serviste.php'); }
 
 /** Formla birlikte gönderilen tahsilatı ekler. */
-function tahsilat_ekle(int $sid): void
+function tahsilat_ekle(int $sid, int $uid): void
 {
     $tutar = para_oku(post('o_tutar'));
     if ($tutar <= 0) { flash('Tahsilat için tutar yazmalısın.', 'err'); return; }
     $tarih = preg_match('/^\d{4}-\d{2}-\d{2}$/', post('o_tarih')) ? post('o_tarih') : date('Y-m-d');
-    q('INSERT INTO servis_odemeleri (servis_id, tutar, yontem, tarih, aciklama) VALUES (?,?,?,?,?)',
-        [$sid, $tutar, isset(ODEME_YONTEMLERI[post('o_yontem')]) ? post('o_yontem') : 'nakit', $tarih, mb_substr(post('o_aciklama'), 0, 200) ?: null]);
+    q('INSERT INTO servis_odemeleri (servis_id, tutar, yontem, tarih, aciklama, hesap_id) VALUES (?,?,?,?,?,?)',
+        [$sid, $tutar, isset(ODEME_YONTEMLERI[post('o_yontem')]) ? post('o_yontem') : 'nakit', $tarih, mb_substr(post('o_aciklama'), 0, 200) ?: null, hesap_dogrula($uid, (int)post('o_hesap'))]);
     flash(para($tutar) . ' tahsilat eklendi.');
 }
 
@@ -63,9 +63,11 @@ if (is_post()) {
         if ($f) { dosya_sil($f['dosya']); q('DELETE FROM servis_fotolari WHERE id = ?', [$f['id']]); flash('Fotoğraf silindi.', 'info'); }
         $geri();
     }
+    if ($islem === 'sil' && aktif_personel()) { flash('Kayıt silme yetkisi sadece işletme sahibindedir.', 'err'); $geri(); }
     if ($islem === 'sil') {
         foreach (rows('SELECT dosya FROM servis_fotolari WHERE servis_id = ?', [$id]) as $f) dosya_sil($f['dosya']);
         q('DELETE FROM servisler WHERE id = ?', [$id]);
+        q('DELETE FROM stok_hareketleri WHERE servis_id = ?', [$id]);
         flash('Kayıt #' . $s['no'] . ' silindi.', 'info');
         redirect('usta/serviste.php');
     }
@@ -82,7 +84,7 @@ if (is_post()) {
     kalemleri_kaydet($id, kalemleri_oku());
     flash($durum !== $s['durum'] ? 'Kaydedildi. Durum: ' . servis_durumlari()[$durum][0] : 'Kaydedildi.');
     $capa = '';
-    if (post('odeme_ekle')) { tahsilat_ekle($id); $capa = '#tahsilat'; }
+    if (post('odeme_ekle')) { tahsilat_ekle($id, $uid); $capa = '#tahsilat'; }
     if (post('foto_ekle')) { servis_foto_yukle($id, $uid); $capa = '#foto'; }
     elseif (!empty($_FILES['fotolar']['name'][0])) servis_foto_yukle($id, $uid);
     if (post('ileri')) redirect('usta/kabul-teslim.php?id=' . $id);
@@ -145,6 +147,7 @@ panel_basla('usta', 'kabul', 'Servis İşlemleri', kabul_baslik($s, $kart, '') .
     <div class="form" style="margin-top:14px">
       <label>Tutar (₺)<input class="inp num" form="sform" name="o_tutar" id="o_tutar" inputmode="decimal" placeholder="0,00" value="<?= $h['kalan'] > 0 ? e($fmt($h['kalan'])) : '' ?>" data-odenen="<?= e((string)$h['odenen']) ?>"></label>
       <label>Ödeme şekli<select class="inp" form="sform" name="o_yontem"><?php foreach (ODEME_YONTEMLERI as $k => $ad): ?><option value="<?= $k ?>"><?= $ad ?></option><?php endforeach; ?></select></label>
+      <label>Kasa / banka<?= hesap_sec('o_hesap', hesap_listesi($uid), null, 'sform') ?></label><?= hesap_yontem_js('o_yontem', 'o_hesap') ?>
       <label>Tarih<input class="inp" type="date" form="sform" name="o_tarih" value="<?= date('Y-m-d') ?>"></label>
       <label>Açıklama<input class="inp" form="sform" name="o_aciklama" maxlength="200" placeholder="İsteğe bağlı"></label>
       <div class="full"><button class="btn btn-main" form="sform" name="odeme_ekle" value="1">+ Tahsilat ekle</button> <small class="muted">Formdaki değişiklikler de kaydedilir.</small></div>

@@ -117,18 +117,24 @@ function kalemleri_oku(): array
             'birim_fiyat' => para_oku((string)($_POST['k_fiyat'][$i] ?? '0')),
             'birim' => in_array($birim, KALEM_BIRIMLERI, true) ? $birim : 'Adet',
             'kdv' => in_array($kdv, KDV_ORANLARI, true) ? $kdv : 0,
+            'urun_id' => (int)($_POST['k_urun'][$i] ?? 0) ?: null,
         ];
     }
     return $out;
 }
 
-function kalemleri_kaydet(int $sid, array $kalemler): void
+/** Kalemleri kaydeder (servis ya da alış/satış/teklif belgesi) ve stoğu günceller. */
+function kalemleri_kaydet(int $sid, array $kalemler, string $tablo = 'servis_kalemleri'): void
 {
-    q('DELETE FROM servis_kalemleri WHERE servis_id = ?', [$sid]);
+    $fk = $tablo === 'belge_kalemleri' ? 'belge_id' : 'servis_id';
+    $uid = (int)val($tablo === 'belge_kalemleri' ? 'SELECT usta_id FROM belgeler WHERE id = ?' : 'SELECT usta_id FROM servisler WHERE id = ?', [$sid]);
+    $kalemler = kalem_urunleri_dogrula($kalemler, $uid);
+    q("DELETE FROM $tablo WHERE $fk = ?", [$sid]);
     foreach ($kalemler as $i => $k) {
-        q('INSERT INTO servis_kalemleri (servis_id, tur, aciklama, adet, birim_fiyat, birim, kdv, sira) VALUES (?,?,?,?,?,?,?,?)',
-            [$sid, $k['tur'], $k['aciklama'], $k['adet'], $k['birim_fiyat'], $k['birim'], $k['kdv'], $i]);
+        q("INSERT INTO $tablo ($fk, tur, aciklama, adet, birim_fiyat, birim, kdv, sira, urun_id) VALUES (?,?,?,?,?,?,?,?,?)",
+            [$sid, $k['tur'], $k['aciklama'], $k['adet'], $k['birim_fiyat'], $k['birim'], $k['kdv'], $i, $k['urun_id'] ?? null]);
     }
+    $tablo === 'belge_kalemleri' ? stok_senkron_belge($sid) : stok_senkron_servis($sid);
 }
 
 /** İşçilik/parça tablosu (form içinde). $kdvVars: yeni satırın varsayılan KDV'si. $servisKdv: eski kayıtların genel KDV'si. */
@@ -145,14 +151,22 @@ function kalem_editoru(array $kalemler, array $tanim, int $kdvVars, int $servisK
         $kdv = $k['kdv'] ?? ($k['id'] ?? null ? $servisKdv : $kdvVars);
         return '<div class="krow">'
             . $sel('k_tur', KALEM_TURLERI, $k['tur'] ?? 'iscilik')
-            . '<input class="inp" name="k_aciklama[]" maxlength="200" placeholder="Ürün / hizmet adı" value="' . e((string)($k['aciklama'] ?? '')) . '">'
+            . '<span class="kad"><input class="inp" name="k_aciklama[]" maxlength="200" list="dl-urun" autocomplete="off" placeholder="Ürün / hizmet adı veya kodu" value="' . e((string)($k['aciklama'] ?? '')) . '">'
+            . '<input type="hidden" name="k_urun[]" value="' . (int)($k['urun_id'] ?? 0 ?: 0) . '"><small class="kstok"></small></span>'
             . $sel('k_birim', KALEM_BIRIMLERI, $k['birim'] ?? 'Adet')
             . '<input class="inp num" name="k_adet[]" inputmode="decimal" value="' . e(rtrim(rtrim((string)($k['adet'] ?? '1'), '0'), '.') ?: '1') . '">'
             . '<input class="inp num" name="k_fiyat[]" inputmode="decimal" placeholder="0,00" value="' . (($k['birim_fiyat'] ?? '') !== '' ? $fmt($k['birim_fiyat']) : '') . '">'
             . $sel('k_kdv', $kdvEt, $kdv, $kdvEt)
             . '<b class="ktutar">0,00</b><button type="button" class="kdel" title="Sil">✕</button></div>';
     };
-    $h = '<div class="hizli"><small class="muted">Hızlı ekle:</small>';
+    $h = '';
+    if (($uid = $GLOBALS['__usta_id'] ?? 0) && ($urunler = urun_secim_listesi((int)$uid))) {
+        $h .= '<datalist id="dl-urun">';
+        foreach ($urunler as $u) $h .= '<option value="' . e($u['ad']) . '" label="' . e(($u['kod'] ? $u['kod'] . ' · ' : '') . ($u['stok_takip'] && $u['tur'] === 'urun' ? 'Stok: ' . miktar_fmt($u['stok']) . ' ' . $u['birim'] . ' · ' : '') . para($u['satis_fiyat'])) . '">';
+        $h .= '</datalist><script>window.URUNLER=' . json_encode(array_map(fn($u) => ['id' => (int)$u['id'], 'ad' => $u['ad'], 'kod' => (string)$u['kod'], 'tur' => $u['tur'], 'birim' => $u['birim'],
+            'satis' => (float)$u['satis_fiyat'], 'alis' => (float)$u['alis_fiyat'], 'kdv' => (int)$u['kdv'], 'stok' => $u['stok_takip'] && $u['tur'] === 'urun' ? (float)$u['stok'] : null], $urunler), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG) . ';</script>';
+    }
+    $h .= '<div class="hizli"><small class="muted">Hızlı ekle:</small>';
     foreach ($tanim['hizli'] as [$tur, $ad]) $h .= '<button type="button" class="chipbtn" data-tur="' . $tur . '" data-ad="' . e($ad) . '">+ ' . e($ad) . '</button>';
     $h .= '</div><div class="kalemler"><div class="krow khead"><span>Tür</span><span>Ürün / hizmet</span><span>Birim</span><span>Miktar</span><span>Birim fiyat (KDV hariç)</span><span>KDV</span><span>Tutar (KDV dahil)</span><span></span></div><div id="kbody">';
     foreach ($kalemler ?: [['tur' => 'iscilik', 'aciklama' => '', 'adet' => 1, 'birim_fiyat' => '', 'kdv' => $kdvVars]] as $k) $h .= $satir($k);
@@ -193,13 +207,34 @@ function kalem_js(): string
     const r = bos || sablon.content.firstElementChild.cloneNode(true);
     if (!bos) body.appendChild(r);
     if (tur) r.querySelector('[name="k_tur[]"]').value = tur;
-    if (ad) r.querySelector('[name="k_aciklama[]"]').value = ad;
+    if (ad) { r.querySelector('[name="k_aciklama[]"]').value = ad; r.querySelector('[name="k_urun[]"]').value = '0'; }
     r.querySelector(ad ? '[name="k_fiyat[]"]' : '[name="k_aciklama[]"]').focus();
     kalemHesapla();
   }
   document.getElementById('kekle').onclick = () => ekle();
   document.querySelectorAll('.chipbtn').forEach(b => b.onclick = () => ekle(b.dataset.tur, b.dataset.ad));
   body.addEventListener('click', e => { if (e.target.classList.contains('kdel')) { const rs = body.querySelectorAll('.krow'); if (rs.length > 1) e.target.closest('.krow').remove(); else rs[0].querySelectorAll('input').forEach(i => i.value = i.name === 'k_adet[]' ? '1' : ''); kalemHesapla(); } });
+  // Ürün kartından seçim: ad ya da kod yazılınca fiyat, birim ve KDV dolar; stok gösterilir
+  const fiyatAlani = form.dataset.fiyat === 'alis' ? 'alis' : 'satis';
+  function urunBul(r, ilk) {
+    const ad = r.querySelector('[name="k_aciklama[]"]'), gizli = r.querySelector('[name="k_urun[]"]'), st = r.querySelector('.kstok');
+    const v = ad.value.trim().toLocaleLowerCase('tr'), L = window.URUNLER || [];
+    // Sayfa açılışında sadece zaten bağlı satırların stoğu gösterilir; eski kayıtların fiyatı değiştirilmez
+    const u = ilk ? L.find(x => x.id == gizli.value) : (v ? L.find(x => x.ad.toLocaleLowerCase('tr') === v || (x.kod && x.kod.toLocaleLowerCase('tr') === v)) : null);
+    if (ilk && !u) return;
+    if (!u) { if (gizli.value !== '0' && !L.some(x => x.id == gizli.value && x.ad.toLocaleLowerCase('tr') === v)) gizli.value = '0'; if (st) st.textContent = ''; return; }
+    if (gizli.value != u.id) {
+      gizli.value = u.id; ad.value = u.ad;
+      r.querySelector('[name="k_tur[]"]').value = u.tur === 'hizmet' ? 'iscilik' : 'parca';
+      const b = r.querySelector('[name="k_birim[]"]'); if ([...b.options].some(o => o.value === u.birim)) b.value = u.birim;
+      if (u[fiyatAlani]) r.querySelector('[name="k_fiyat[]"]').value = yaz(u[fiyatAlani]);
+      const k = r.querySelector('[name="k_kdv[]"]'); if ([...k.options].some(o => o.value == u.kdv)) k.value = u.kdv;
+    }
+    if (st) { st.textContent = u.stok === null ? '' : 'Stok: ' + u.stok.toLocaleString('tr-TR') + ' ' + u.birim; st.className = 'kstok' + (u.stok !== null && u.stok <= 0 ? ' yok' : ''); }
+  }
+  body.addEventListener('change', e => { if (e.target.name === 'k_aciklama[]') { urunBul(e.target.closest('.krow')); kalemHesapla(); } });
+  body.addEventListener('input', e => { if (e.target.name === 'k_aciklama[]' && (window.URUNLER || []).some(x => x.ad === e.target.value)) { urunBul(e.target.closest('.krow')); kalemHesapla(); } });
+  body.querySelectorAll('.krow').forEach(r => urunBul(r, true));
   form.addEventListener('input', kalemHesapla); form.addEventListener('change', kalemHesapla); kalemHesapla();
 })();
 </script>
@@ -366,6 +401,11 @@ function musteri_oku(): array
         'etiket' => mb_substr(post('etiket'), 0, 60) ?: null,
         'aciklama' => mb_substr(post('aciklama'), 0, 2000) ?: null,
     ];
+    if (isset($_POST['cari_tur'])) $v['cari_tur'] = post('cari_tur') === 'tedarikci' ? 'tedarikci' : 'musteri';
+    if (isset($_POST['acilis_bakiye'])) {
+        $ab = trim(post('acilis_bakiye'));
+        $v['acilis_bakiye'] = para_oku(ltrim($ab, '-')) * (str_starts_with($ab, '-') || post('acilis_yon') === 'alacak' ? -1 : 1);
+    }
     $hata = '';
     if ($tip === 'kurumsal' && !$v['unvan']) $hata = 'Kurumsal müşteri için ticari ünvanı yazın.';
     elseif (mb_strlen($v['ad_soyad']) < 2) $hata = $tip === 'kurumsal' ? 'Yetkili kişinin adını yazın.' : 'Müşterinin adını ve soyadını yazın.';
@@ -377,18 +417,17 @@ function musteri_oku(): array
 
 function musteri_kaydet(int $ustaId, array $v, ?int $id): int
 {
+    $kol = array_keys($v);
     if ($id) {
-        q('UPDATE musteriler SET tip=?, ad_soyad=?, unvan=?, tc_vkn=?, vergi_dairesi=?, telefon=?, eposta=?, adres=?, sehir=?, etiket=?, aciklama=? WHERE id=? AND usta_id=?',
-            [...array_values($v), $id, $ustaId]);
+        q('UPDATE musteriler SET ' . implode(', ', array_map(fn($k) => "`$k` = ?", $kol)) . ' WHERE id = ? AND usta_id = ?', [...array_values($v), $id, $ustaId]);
         return $id;
     }
-    q('INSERT INTO musteriler (tip, ad_soyad, unvan, tc_vkn, vergi_dairesi, telefon, eposta, adres, sehir, etiket, aciklama, usta_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-        [...array_values($v), $ustaId]);
+    q('INSERT INTO musteriler (`' . implode('`, `', $kol) . '`, usta_id) VALUES (' . str_repeat('?,', count($kol)) . '?)', [...array_values($v), $ustaId]);
     return (int)db()->lastInsertId();
 }
 
-/** Müşteri form alanları. $m: mevcut kayıt ya da gönderilen değerler. */
-function musteri_formu(?array $m): string
+/** Müşteri form alanları. $m: mevcut kayıt ya da gönderilen değerler. $cari: cari türü ve açılış bakiyesi alanlarını da göster. */
+function musteri_formu(?array $m, bool $cari = false): string
 {
     $v = fn($k) => e((string)($m[$k] ?? ''));
     $tip = $m['tip'] ?? 'bireysel';
@@ -408,7 +447,11 @@ function musteri_formu(?array $m): string
     $h .= '</select></label>'
         . '<label class="frow wide"><span>Adres</span><input class="inp" name="adres" maxlength="255" value="' . $v('adres') . '"></label>'
         . '<label class="frow"><span>Etiket</span><input class="inp" name="etiket" maxlength="60" list="dl-etiket" value="' . $v('etiket') . '" placeholder="Örn: Filo, VIP, Sanayi"></label>'
-        . '<label class="frow wide"><span>Açıklama</span><textarea class="inp" name="aciklama" rows="2">' . $v('aciklama') . '</textarea></label></div>'
+        . '<label class="frow wide"><span>Açıklama</span><textarea class="inp" name="aciklama" rows="2">' . $v('aciklama') . '</textarea></label>'
+        . ($cari ? '<label class="frow"><span>Cari türü</span><select class="inp" name="cari_tur"><option value="musteri">Müşteri</option><option value="tedarikci"' . (($m['cari_tur'] ?? '') === 'tedarikci' ? ' selected' : '') . '>Tedarikçi (parça aldığım yer)</option></select></label>'
+            . '<div class="frow wide"><span>Açılış (devir) bakiyesi</span><span style="display:flex;gap:8px;max-width:420px"><input class="inp num" name="acilis_bakiye" inputmode="decimal" placeholder="0,00" value="' . (abs((float)($m['acilis_bakiye'] ?? 0)) > 0.009 ? number_format(abs((float)$m['acilis_bakiye']), 2, ',', '.') : '') . '">'
+            . '<select class="inp" name="acilis_yon" style="max-width:190px"><option value="borc">Bize borçlu</option><option value="alacak"' . ((float)($m['acilis_bakiye'] ?? 0) < 0 ? ' selected' : '') . '>Biz borçluyuz</option></select></span></div>' : '')
+        . '</div>'
         . '<script>(function(){const f=document.querySelectorAll(".kurumsal-alan");function g(){const k=document.querySelector("input[name=tip]:checked").value==="kurumsal";f.forEach(x=>x.style.display=k?"":"none")}document.querySelectorAll("input[name=tip]").forEach(r=>r.addEventListener("change",g));g()})();</script>';
     return $h;
 }
@@ -416,8 +459,7 @@ function musteri_formu(?array $m): string
 /** Müşteri bakiyesi: servis toplamları − tahsilatlar (iptal hariç). Pozitif = müşterinin borcu. */
 function musteri_bakiye(int $musteriId): float
 {
-    $t = servis_tutar_sql(); $o = servis_odenen_sql();
-    return (float)val("SELECT COALESCE(SUM($t - $o), 0) FROM servisler s WHERE s.musteri_id = ? AND s.durum <> 'iptal'", [$musteriId]);
+    return (float)val('SELECT ' . cari_bakiye_sql() . ' FROM musteriler m WHERE m.id = ?', [$musteriId]);
 }
 
 function etiket_datalist(int $ustaId): string

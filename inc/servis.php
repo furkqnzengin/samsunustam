@@ -268,3 +268,5 @@ function csv_gonder(string $dosya, array $baslik, array $satirlar): never
     foreach ($satirlar as $r) fputcsv($out, $r, ';');
     exit;
 }
+
+require_once __DIR__ . '/isletme.php';
