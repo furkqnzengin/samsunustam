@@ -370,3 +370,12 @@ function usta_kart_sql(string $where = '1=1', string $order = ''): string
             WHERE u.durum = 'aktif' AND $where
             ORDER BY $order";
 }
+
+/** Panel üyeliği: ['bitis' => ?Y-m-d, 'kalan' => gün|null, 'bitti' => bool, 'yaklasiyor' => bool]. Bitiş günü dahil kullanılabilir. */
+function uyelik_durum(array $u): array
+{
+    $b = $u['uyelik_bitis'] ?? null;
+    if (!$b) return ['bitis' => null, 'kalan' => null, 'bitti' => false, 'yaklasiyor' => false];
+    $kalan = (int)floor((strtotime($b) - strtotime(date('Y-m-d'))) / 86400);
+    return ['bitis' => $b, 'kalan' => $kalan, 'bitti' => $kalan < 0, 'yaklasiyor' => $kalan >= 0 && $kalan <= 7];
+}

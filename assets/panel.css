@@ -512,3 +512,10 @@ details.menu3>div a:hover,details.menu3>div button:hover{background:var(--g50)}
 @media (max-width:800px){.krow .kad{grid-column:1/-1;order:-1}.li.randevu{flex-wrap:wrap}.li.randevu .acts{width:100%;justify-content:flex-end}}
 @media (max-width:800px){.chart2{gap:4px!important}.chart2 .col{min-width:0;flex:1 1 0}.chart2 .bars2 i{width:40%!important;min-width:0}.chart2 span{font-size:10px}}
 .stats .stat b{font-size:clamp(18px,1.9vw,26px);line-height:1.15}
+.uyelik-uyari{display:flex;gap:14px;align-items:center;border-radius:16px;padding:14px 18px;margin-bottom:16px;border:1px solid}
+.uyelik-uyari .ic{font-size:26px}
+.uyelik-uyari small{display:block;margin-top:2px}
+.uyelik-uyari.bitti{background:#FDECEC;border-color:#F5B5B5;color:#7A1616}
+.uyelik-uyari.yakin{background:#FFF6DB;border-color:#FFE08A;color:#6B4A00}
+@media (max-width:800px){.uyelik-uyari{flex-wrap:wrap}.uyelik-uyari .btn{width:100%;text-align:center}}
+.uyelik-uyari.bitti .btn{background:#E5484D;color:#fff;border-color:#E5484D}.uyelik-uyari .btn{white-space:nowrap}

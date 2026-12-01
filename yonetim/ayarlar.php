@@ -14,6 +14,7 @@ if (is_post()) {
             ayar_kaydet('site_telefon', $tel !== '' ? tel_temizle($tel) : '');
             ayar_kaydet('site_whatsapp', $wa !== '' ? tel_temizle($wa) : '');
             ayar_kaydet('site_eposta', mb_strtolower(post('site_eposta')));
+            ayar_kaydet('deneme_gun', (string)max(0, min(3650, (int)post('deneme_gun'))));
             flash('Site ayarları kaydedildi.');
         }
     } elseif (post('islem') === 'sifre') {
@@ -36,6 +37,7 @@ panel_basla('admin', 'ayarlar.php', 'Site Ayarları');
       <label>Telefon<input class="inp" name="site_telefon" type="tel" value="<?= e(ayar('site_telefon') ? tel_goster(ayar('site_telefon')) : '') ?>" placeholder="0362 xxx xx xx"></label>
       <label>WhatsApp<input class="inp" name="site_whatsapp" type="tel" value="<?= e(ayar('site_whatsapp') ? tel_goster(ayar('site_whatsapp')) : '') ?>" placeholder="05xx xxx xx xx"></label>
       <label>E-posta<input class="inp" name="site_eposta" type="email" value="<?= e(ayar('site_eposta')) ?>"></label>
+      <label>Yeni ustalara panel üyeliği (gün) <small class="muted">0 = süresiz. Örn. 30 yazarsan yeni kaydolan ustanın üyeliği 30 gün sonra biter.</small><input class="inp" name="deneme_gun" type="number" min="0" max="3650" value="<?= (int)ayar('deneme_gun', '0') ?>"></label>
     </div>
     <div class="formfoot"><button class="btn btn-main">Kaydet</button></div>
   </form>

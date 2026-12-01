@@ -124,6 +124,7 @@ const SAYFA_YETKI = [
     'servis-kayit' => ['servis'], 'servis-rapor' => ['servis'], 'serviste' => ['servis'], 'tv' => ['servis'], 'servis' => ['servis'], 'randevular' => ['servis'],
     'musteriler' => ['musteri'], 'musteri' => ['musteri'], 'kartlar' => ['musteri'], 'kart' => ['musteri'], 'kart-belge' => ['musteri', 'servis'],
     'musteri-ara' => ['servis', 'musteri', 'stok', 'muhasebe'],
+    'uyelik' => ['servis', 'musteri', 'stok', 'muhasebe'],
     'urunler' => ['stok'], 'urun' => ['stok'], 'belgeler' => ['stok'], 'belge' => ['stok'],
     'tahsilat' => ['muhasebe'], 'hesaplar' => ['muhasebe'], 'masraflar' => ['muhasebe'], 'kasa' => ['muhasebe'], 'raporlar' => ['muhasebe'],
 ];
@@ -182,6 +183,11 @@ function aktif_usta(): array
         redirect('giris.php');
     }
     $GLOBALS['__usta_id'] = (int)$u['id'];
+    // Üyelik süresi dolduysa panel salt okunur: hiçbir kayıt / değişiklik yapılamaz
+    if (uyelik_durum($u)['bitti'] && is_post()) {
+        flash('Üyelik süren ' . date('d.m.Y', strtotime($u['uyelik_bitis'])) . ' tarihinde doldu. İşlem yapabilmek için üyeliğini yenilemelisin.', 'err');
+        redirect('usta/uyelik.php');
+    }
     $sayfa = basename($_SERVER['SCRIPT_NAME'] ?? '', '.php');
     if (aktif_personel() && !sayfa_izinli($sayfa)) {
         $ilk = personel_ilk_sayfa();

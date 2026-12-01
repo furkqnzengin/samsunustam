@@ -38,6 +38,17 @@ if (is_post()) {
             q('UPDATE ustalar SET paket_id = ?, paket_bitis = ? WHERE id = ?', [$pid, $bitis, $id]);
             flash('Paket güncellendi.');
             break;
+        case 'uyelik':
+            $uz = post('uzat');
+            if ($uz === 'suresiz') $bitis = null;
+            elseif (in_array($uz, ['1', '3', '6', '12'], true)) {
+                // Süre bitmediyse bitiş tarihinin üstüne, bittiyse bugünden itibaren eklenir
+                $taban = $u['uyelik_bitis'] && $u['uyelik_bitis'] >= date('Y-m-d') ? $u['uyelik_bitis'] : date('Y-m-d');
+                $bitis = date('Y-m-d', strtotime("$taban +$uz month"));
+            } else $bitis = preg_match('/^\d{4}-\d{2}-\d{2}$/', post('uyelik_bitis')) ? post('uyelik_bitis') : null;
+            q('UPDATE ustalar SET uyelik_bitis = ? WHERE id = ?', [$bitis, $id]);
+            flash($bitis ? 'Panel üyeliği ' . date('d.m.Y', strtotime($bitis)) . ' tarihine kadar geçerli.' : 'Panel üyeliği süresiz yapıldı.');
+            break;
         case 'sil':
             if (post('onay') === 'SIL') {
                 foreach (rows('SELECT dosya FROM fotograflar WHERE usta_id = ?', [$id]) as $f) dosya_sil($f['dosya']);
@@ -117,9 +128,22 @@ panel_basla('admin', 'ustalar.php', $u['ad_soyad'], e($u['meslek']) . ' · ' . d
       <?php else: ?><p class="muted">Belge yüklenmemiş.</p><?php endif; ?>
       <div style="margin-top:10px"><?= $btn('belgeli', $u['belgeli'] ? 'Belgeli rozetini kaldır' : '✔ Belgeli rozeti ver', $u['belgeli'] ? 'btn-ghost' : 'btn-main', '<input type="hidden" name="deger" value="' . ($u['belgeli'] ? 0 : 1) . '">') ?></div>
     </div>
+    <?php $ud = uyelik_durum($u); ?>
+    <form method="post" class="card">
+      <?= csrf_field() ?><input type="hidden" name="islem" value="uyelik">
+      <h2>Panel Üyeliği <?= !$ud['bitis'] ? '<span class="pill p-green">Süresiz</span>' : ($ud['bitti'] ? '<span class="pill p-red">Süresi doldu</span>' : ($ud['yaklasiyor'] ? '<span class="pill p-amber">' . $ud['kalan'] . ' gün kaldı</span>' : '<span class="pill p-green">Aktif</span>')) ?></h2>
+      <p class="muted small">Bitiş tarihi geçince usta panele girebilir ama hiçbir işlem yapamaz; panelde yenileme uyarısı görür. Son 7 gün kala da uyarılır.</p>
+      <div class="form one">
+        <label>Bitiş tarihi <small class="muted">(boşsa süresiz)</small><input class="inp" type="date" name="uyelik_bitis" value="<?= e((string)$u['uyelik_bitis']) ?>"></label>
+      </div>
+      <div class="formfoot" style="flex-wrap:wrap;gap:6px">
+        <button class="btn btn-soft" name="uzat" value="1">+1 ay</button><button class="btn btn-soft" name="uzat" value="3">+3 ay</button><button class="btn btn-soft" name="uzat" value="6">+6 ay</button><button class="btn btn-soft" name="uzat" value="12">+1 yıl</button>
+        <button class="btn btn-ghost" name="uzat" value="suresiz">Süresiz yap</button><button class="btn btn-main">Tarihi kaydet</button>
+      </div>
+    </form>
     <form method="post" class="card">
       <?= csrf_field() ?><input type="hidden" name="islem" value="paket">
-      <h2>Üyelik Paketi</h2>
+      <h2>Öne Çıkarma Paketi</h2>
       <div class="form one">
         <label>Paket<select class="inp" name="paket_id"><option value="">Paket yok</option><?php foreach ($paketler as $p): ?><option value="<?= $p['id'] ?>" <?= (int)$u['paket_id'] === (int)$p['id'] ? 'selected' : '' ?>><?= e($p['ad']) ?><?= $p['one_cikar'] ? ' (öne çıkarır)' : '' ?></option><?php endforeach; ?></select></label>
         <label>Bitiş tarihi <small class="muted">(boşsa süresiz)</small><input class="inp" type="date" name="paket_bitis" value="<?= e($u['paket_bitis']) ?>"></label>

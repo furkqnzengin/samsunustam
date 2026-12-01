@@ -42,8 +42,9 @@ if (is_post()) {
         q("INSERT INTO kullanicilar (ad, eposta, telefon, sifre, rol) VALUES (?,?,?,?,'usta')", [$ad, $eposta, tel_temizle($tel), password_hash($sifre, PASSWORD_DEFAULT)]);
         $kid = (int)db()->lastInsertId();
         $paket = val('SELECT id FROM paketler WHERE aktif = 1 AND one_cikar = 0 ORDER BY sira LIMIT 1');
-        q('INSERT INTO ustalar (kullanici_id, ad_soyad, slug, meslek, telefon, whatsapp, paket_id) VALUES (?,?,?,?,?,?,?)',
-            [$kid, $ad, benzersiz_slug($ad), $hizmet['ad'], tel_temizle($tel), post('wa_ayni') ? tel_temizle($tel) : null, $paket ?: null]);
+        $deneme = (int)ayar('deneme_gun', '0'); // yönetimden ayarlanan ilk üyelik süresi (0 = süresiz)
+        q('INSERT INTO ustalar (kullanici_id, ad_soyad, slug, meslek, telefon, whatsapp, paket_id, uyelik_bitis) VALUES (?,?,?,?,?,?,?,?)',
+            [$kid, $ad, benzersiz_slug($ad), $hizmet['ad'], tel_temizle($tel), post('wa_ayni') ? tel_temizle($tel) : null, $paket ?: null, $deneme > 0 ? date('Y-m-d', strtotime("+$deneme day")) : null]);
         $usId = (int)db()->lastInsertId();
         q('INSERT INTO usta_hizmet (usta_id, hizmet_id) VALUES (?, ?)', [$usId, $hizmet['id']]);
         $valid = array_map('intval', array_column($ilceler, 'id'));

@@ -56,6 +56,7 @@ function panel_basla(string $rol, string $aktif, string $baslik, string $alt = '
                 ['firma.php', '🏢', 'Firma Ayarları', 0],
                 ['personel.php', '🧑‍🔧', 'Personel & Kullanıcılar', 0],
                 ['aktar.php', '📥', 'Eski Verileri Yükle', 0],
+                ['uyelik.php', '🎫', 'Üyeliğim', 0],
                 ['ayarlar.php', '⚙️', 'Hesap Ayarları', 0],
             ]],
         ];
@@ -130,6 +131,12 @@ function panel_basla(string $rol, string $aktif, string $baslik, string $alt = '
       <div><h1><?= e($baslik) ?></h1><?php if ($alt): ?><p><?= $alt ?></p><?php endif; ?></div>
       <div class="tright"><div class="me"><?= $avatar ?><span><?= e($isim) ?></span></div></div>
     </div>
+    <?php if ($rol === 'usta' && ($ud = uyelik_durum($usta)) && ($ud['bitti'] || $ud['yaklasiyor'])): $GLOBALS['__kilitli'] = $ud['bitti']; ?>
+      <div class="uyelik-uyari <?= $ud['bitti'] ? 'bitti' : 'yakin' ?>"><span class="ic"><?= $ud['bitti'] ? '⛔' : '⏳' ?></span>
+        <div class="grow"><b><?= $ud['bitti'] ? 'Üyelik süren doldu (' . date('d.m.Y', strtotime($ud['bitis'])) . ')' : ($ud['kalan'] === 0 ? 'Üyeliğin bugün bitiyor' : 'Üyeliğinin bitmesine ' . $ud['kalan'] . ' gün kaldı') ?></b>
+          <small><?= $ud['bitti'] ? 'Kayıtlarını görebilirsin ama yeni servis, satış, ödeme gibi hiçbir işlem yapamazsın. Devam etmek için üyeliğini yenile.' : 'Bitiş tarihi ' . date('d.m.Y', strtotime($ud['bitis'])) . '. Kesintisiz kullanmak için üyeliğini yenile.' ?></small></div>
+        <a class="btn <?= $ud['bitti'] ? 'btn-red' : 'btn-main' ?>" href="uyelik.php">Üyeliği yenile</a></div>
+    <?php endif; ?>
     <?= flash_html() ?>
 <?php
     $GLOBALS['__tabbar'] = [$tab, $aktif, $menu, $alt_link, $cikis];
@@ -155,6 +162,11 @@ function panel_bitir(): void
   <?php foreach ($menu as [$grup, $items]): ?><div class="tag"><?= e($grup) ?></div><?php foreach ($items as $it): ?><?= menu_link($it, $aktif) ?><?php endforeach; ?><?php endforeach; ?>
   <div class="tag">Diğer</div><a href="<?= e($alt_link[0]) ?>" target="_blank"><?= e($alt_link[1]) ?></a><a href="<?= e($cikis) ?>">🚪 Çıkış Yap</a>
 </div></div>
+<?php if (!empty($GLOBALS['__kilitli'])): ?><script>
+// Üyelik dolduğunda formlar kilitlenir (sunucu da tüm işlemleri reddeder)
+document.querySelectorAll('form[method=post] button, form[method=post] input[type=submit], button[form]').forEach(b => { b.disabled = true; b.title = 'Üyelik süren doldu'; });
+document.querySelectorAll('form[method=post]').forEach(f => f.addEventListener('submit', e => { e.preventDefault(); location = 'uyelik.php'; }));
+</script><?php endif; ?>
 <script>
 // Panel açık kaldıkça oturumu canlı tut (5 dakikada bir)
 setInterval(() => { fetch('<?= url('canli.php') ?>', { credentials: 'same-origin', cache: 'no-store' }).catch(() => {}); }, 5 * 60 * 1000);

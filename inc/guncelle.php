@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 // Veritabanı sürümü. Kod güncellendiğinde gereken tablo/veri değişiklikleri
 // ilk istekte otomatik uygulanır; kurulumu tekrarlamak gerekmez.
-const DB_SURUM = 8;
+const DB_SURUM = 9;
 
 /** schema.sql'deki tüm CREATE TABLE IF NOT EXISTS ifadelerini çalıştırır (eksik tabloları oluşturur). */
 function sema_uygula(): void
@@ -131,6 +131,10 @@ function db_guncelle(): void
         kolon_ekle('servisler', 'eski_no', 'VARCHAR(30) NULL');
         kolon_ekle('servisler', 'aktarim_id', 'INT UNSIGNED NULL');
         kolon_ekle('servis_odemeleri', 'aktarim_id', 'INT UNSIGNED NULL');
+    }
+    if ($s < 9) {
+        // Sürüm 9: panel üyeliği bitiş tarihi (boş = süresiz)
+        kolon_ekle('ustalar', 'uyelik_bitis', 'DATE NULL AFTER paket_bitis');
     }
     ayar_kaydet('db_surum', (string)DB_SURUM);
 }
